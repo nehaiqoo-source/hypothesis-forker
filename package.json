@@ -3,11 +3,24 @@
   "version": "0.1.0",
   "description": "Race bug-fix hypotheses in parallel forked Archil sandboxes; keep the fix that passes the tests.",
   "type": "module",
-  "bin": { "hypothesis-forker": "src/cli.ts" },
-  "engines": { "node": ">=22.19" },
+  "bin": {
+    "hypothesis-forker": "src/cli.ts"
+  },
+  "engines": {
+    "node": ">=22.19"
+  },
   "scripts": {
     "test": "node --test --test-reporter=spec 'tests/**/*.test.ts'",
-    "smoke:archil": "node scripts/smoke-archil.ts"
+    "smoke:archil": "node scripts/smoke-archil.ts",
+    "typecheck": "tsc -p ."
   },
-  "license": "MIT"
+  "license": "MIT",
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
+    "disk": "^1.20.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "typescript": "5.9"
+  }
 }
