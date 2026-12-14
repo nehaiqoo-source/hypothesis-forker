@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="630" viewBox="0 0 1200 630">
+  <rect width="1200" height="630" fill="#eef1f4"/>
+  <rect x="40" y="40" width="1120" height="550" rx="22" fill="#ffffff" stroke="#d6dce3" stroke-width="2"/>
+  <text x="96" y="168" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="68" font-weight="700" fill="#1c2430">Hypothesis Forker</text>
+  <text x="96" y="232" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="32" fill="#566173">Test every guess about a bug at once,</text>
+  <text x="96" y="274" font-family="Helvetica Neue, Helvetica, Arial, sans-serif" font-size="32" fill="#566173">each in its own forked Archil sandbox.</text>
+  <g fill="none" stroke-width="5">
+    <path d="M140 452 C300 452 300 352 470 352 H640" stroke="#16884f" stroke-width="8"/>
+    <path d="M140 452 C300 452 300 418 470 418 H640" stroke="#4f5bd5" opacity=".45"/>
+    <path d="M140 452 C300 452 300 486 470 486 H640" stroke="#c07f0a" opacity=".45"/>
+    <path d="M140 452 C300 452 300 552 470 552 H640" stroke="#9b3d7a" opacity=".45"/>
+  </g>
+  <circle cx="140" cy="452" r="16" fill="#1c2430"/>
+  <g font-family="Menlo, monospace" font-size="24">
+    <rect x="650" y="330" width="460" height="44" rx="8" fill="#e3f4ea" stroke="#16884f" stroke-width="2"/>
+    <text x="668" y="360" fill="#0f5d35" font-weight="700">h1  fixed it: tests pass</text>
+    <text x="668" y="426" fill="#8a94a3">h2  ruled out</text>
+    <text x="668" y="494" fill="#8a94a3">h3  ruled out</text>
+    <text x="668" y="560" fill="#8a94a3">h4  ruled out</text>
+  </g>
+</svg>

@@ -4,6 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Hypothesis Forker</title>
+<meta name="description" content="Test every guess about a bug at once, each in its own forked Archil sandbox. Claude agents race to fix it; the fix that passes the tests wins.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 30 30'%3E%3Ccircle cx='6' cy='15' r='4' fill='%231c2430'/%3E%3Cpath d='M10 15 C16 15 16 5 24 5 M10 15 H24 M10 15 C16 15 16 25 24 25' fill='none' stroke='%231c2430' stroke-width='2.4'/%3E%3Ccircle cx='25' cy='5' r='3.4' fill='%230f8b8d'/%3E%3Ccircle cx='25' cy='15' r='3.4' fill='%2316884f'/%3E%3Ccircle cx='25' cy='25' r='3.4' fill='%239b3d7a'/%3E%3C/svg%3E">
+<meta property="og:title" content="Hypothesis Forker">
+<meta property="og:description" content="Test every guess about a bug at once, each in its own forked Archil sandbox.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://hypothesis-forker.vercel.app/">
+<meta property="og:image" content="https://hypothesis-forker.vercel.app/assets/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="theme-color" content="#ffffff">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
@@ -165,8 +176,18 @@
     .fork { grid-template-columns: 40px minmax(0, 1fr); }
     .basechip { display: none; }
   }
+  /* The one orchestrated moment: the base forks, branches grow out, lanes arrive in order. */
+  @keyframes grow { to { stroke-dashoffset: 0; } }
+  .trunk path.grow { stroke-dasharray: 1; stroke-dashoffset: 1; animation: grow .7s cubic-bezier(.3, .7, .2, 1) forwards; animation-delay: var(--d, 0s); }
+  @keyframes arrive { from { opacity: 0; transform: translateX(-14px); } }
+  .lane.enter { animation: arrive .45s ease-out both; animation-delay: calc(var(--d, 0s) + .25s); }
+  @keyframes crowned { from { box-shadow: 0 0 0 0 #16884f66; } to { box-shadow: 0 0 0 14px #16884f00; } }
+  .lane.winner { animation: crowned .9s ease-out 2; }
+  @keyframes reveal { from { opacity: 0; transform: translateY(6px); } }
+  .result { animation: reveal .4s ease-out both; }
   @media (prefers-reduced-motion: reduce) {
-    .chip.working::before { animation: none; }
+    .chip.working::before, .trunk path.grow, .lane.enter, .lane.winner, .result { animation: none; }
+    .trunk path.grow { stroke-dashoffset: 0; }
     .lane { transition: none; }
   }
 </style>
@@ -280,7 +301,7 @@ const VERDICT = {
   stopped: ["Stopped", ""], error: ["Error", "bad"],
 };
 
-let config = null, source = null, timer = null, current = null, lanes = {}, replayToken = 0;
+let config = null, source = null, timer = null, current = null, lanes = {}, replayToken = 0, grown = false;
 const STATIC = window.HF_STATIC || null;
 
 async function api(path, body) {
@@ -380,7 +401,7 @@ function openStage(id) {
   if (source) source.close();
   clearInterval(timer);
   replayToken++;
-  current = id; lanes = {};
+  current = id; lanes = {}; grown = false;
   $("#stage").replaceChildren($("#runTpl").content.cloneNode(true));
 }
 
@@ -440,6 +461,7 @@ function handle(e) {
       const i = ORDER.indexOf(e.key);
       document.querySelectorAll("[data-steps] li").forEach((li, j) => { li.className = j < i ? "done" : j === i ? "now" : ""; });
       $("[data-phase]").textContent = e.text;
+      if (e.key === "race") for (const l of Object.values(lanes)) if (l.chip.classList.contains("waiting")) { l.chip.className = "chip working"; l.chip.textContent = "Working"; }
       break;
     }
     case "hypotheses":
@@ -461,7 +483,7 @@ function handle(e) {
     case "done":
       document.querySelectorAll("[data-steps] li").forEach((li) => { li.className = "done"; });
       $("[data-phase]").textContent = "";
-      for (const l of Object.values(lanes)) if (l.chip.classList.contains("working")) { l.chip.className = "chip"; l.chip.textContent = "Did not finish"; }
+      for (const l of Object.values(lanes)) if (l.chip.classList.contains("working") || l.chip.classList.contains("waiting")) { l.chip.className = "chip"; l.chip.textContent = "Did not finish"; }
       result(e);
       break;
   }
@@ -471,10 +493,13 @@ function buildLanes(list) {
   $("[data-fork]").hidden = false;
   const box = $("[data-lanes]"); box.replaceChildren();
   list.forEach((h, i) => {
-    const root = el("article", "lane");
+    const root = el("article", "lane enter");
     root.style.setProperty("--c", COLORS[i % COLORS.length]);
+    root.style.setProperty("--d", `${i * 0.09}s`);
+    root.addEventListener("animationend", (ev) => ev.animationName === "arrive" && root.classList.remove("enter"));
     const top = el("div", "lane-top");
-    const chip = el("span", "chip working", "Working");
+    const racing = [...document.querySelectorAll("[data-steps] li")].some((li) => li.dataset.k === "race" && li.className);
+    const chip = el("span", racing ? "chip working" : "chip waiting", racing ? "Working" : "Waiting for its sandbox");
     top.append(el("span", "tag", h.id), el("h3", null, h.title), chip);
     const trail = el("div", "trail");
     root.append(top, el("p", "loc", h.location), trail);
@@ -486,28 +511,38 @@ function buildLanes(list) {
 
 function drawBranches() {
   const svg = $("[data-svg]"); if (!svg) return;
-  const trunk = svg.parentElement.getBoundingClientRect();
-  const ns = "http://www.w3.org/2000/svg";
-  svg.replaceChildren();
   const ids = Object.keys(lanes);
   if (!ids.length) return;
-  const sy = 56, sx = 8, ex = trunk.width;
-  const base = document.createElementNS(ns, "circle");
-  base.setAttribute("cx", sx); base.setAttribute("cy", sy); base.setAttribute("r", 6); base.setAttribute("fill", "#1c2430");
-  for (const id of ids) {
-    const r = lanes[id].root.getBoundingClientRect();
-    const y = r.top - trunk.top + 22;
-    const p = document.createElementNS(ns, "path");
-    const mid = (sx + ex) / 2;
-    p.setAttribute("d", `M${sx} ${sy} C${mid} ${sy} ${mid} ${y} ${ex} ${y}`);
-    p.setAttribute("fill", "none");
-    const win = lanes[id].root.classList.contains("winner");
-    p.setAttribute("stroke", win ? "var(--win)" : lanes[id].color);
-    p.setAttribute("stroke-width", win ? 4 : 2);
-    p.setAttribute("opacity", lanes[id].root.classList.contains("out") ? .35 : .9);
-    svg.append(p);
+  const trunk = svg.parentElement.getBoundingClientRect();
+  const ns = "http://www.w3.org/2000/svg";
+  const sy = 56, sx = 8, ex = trunk.width, mid = (sx + ex) / 2;
+  if (!grown) {
+    // Paths are made once, so a later redraw only moves them and never restarts the grow animation.
+    svg.replaceChildren();
+    ids.forEach((id, i) => {
+      const p = document.createElementNS(ns, "path");
+      p.setAttribute("fill", "none");
+      p.setAttribute("pathLength", "1");
+      p.classList.add("grow");
+      p.style.setProperty("--d", `${i * 0.09}s`);
+      p.addEventListener("animationend", () => p.classList.remove("grow"));
+      lanes[id].path = p;
+      svg.append(p);
+    });
+    const base = document.createElementNS(ns, "circle");
+    base.setAttribute("cx", sx); base.setAttribute("cy", sy); base.setAttribute("r", 6); base.setAttribute("fill", "#1c2430");
+    svg.append(base);
+    grown = true;
   }
-  svg.append(base);
+  for (const id of ids) {
+    const { root, path, color } = lanes[id];
+    const y = root.getBoundingClientRect().top - trunk.top + 22;
+    const win = root.classList.contains("winner");
+    path.setAttribute("d", `M${sx} ${sy} C${mid} ${sy} ${mid} ${y} ${ex} ${y}`);
+    path.setAttribute("stroke", win ? "var(--win)" : color);
+    path.setAttribute("stroke-width", win ? 4 : 2);
+    path.setAttribute("opacity", root.classList.contains("out") ? .35 : .9);
+  }
 }
 window.addEventListener("resize", drawBranches);
 

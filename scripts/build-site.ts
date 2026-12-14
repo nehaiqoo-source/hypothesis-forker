@@ -1,6 +1,6 @@
 // Builds site/: the web page in replay mode with the recorded runs in recordings/ baked in.
 // The hosted site runs nothing and needs no keys; it only replays what was recorded.
-import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
@@ -24,4 +24,5 @@ const site = fileURLToPath(new URL("site/", root));
 await rm(site, { recursive: true, force: true });
 await mkdir(site, { recursive: true });
 await writeFile(new URL("site/index.html", root), out);
+await cp(new URL("ui/assets/", root), new URL("site/assets/", root), { recursive: true });
 console.log(`site/index.html: ${runs.length} recorded run(s), ${(out.length / 1024).toFixed(0)} KiB`);
