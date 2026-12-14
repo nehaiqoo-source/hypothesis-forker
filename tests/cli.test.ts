@@ -49,3 +49,11 @@ test("missing Claude credentials: exit 3 with a hint naming ANTHROPIC_API_KEY", 
   assert.equal(r.exitCode, 3, r.stderr);
   assert.match(r.stderr, /ANTHROPIC_API_KEY/);
 });
+
+test("shellQuote keeps paths with spaces as one argument", async () => {
+  const { shellQuote } = await import("../src/cli-util.ts");
+  assert.equal(shellQuote("/a b/c"), "'/a b/c'");
+  assert.equal(shellQuote("it's"), "'it'\\''s'");
+  const r = await runLocal("bash", ["-c", `printf '%s|' ${shellQuote("/x y/z")} ${shellQuote("it's")}`]);
+  assert.equal(r.stdout, "/x y/z|it's|");
+});

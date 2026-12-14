@@ -8,6 +8,7 @@ import { DEFAULT_MODEL, anthropicLlm } from "./llm.ts";
 import { localFactory } from "./local-box.ts";
 import { run, type Event } from "./orchestrate.ts";
 import { outcomeLabel } from "./report.ts";
+import { shellQuote } from "./cli-util.ts";
 
 const USAGE = `hypothesis-forker: race bug-fix hypotheses in parallel forked Archil sandboxes
 
@@ -118,7 +119,7 @@ async function main(): Promise<number> {
   for (const o of res.outcomes) console.log(`  ${outcomeLabel(o, res.winner).padEnd(16)} ${o.hypothesis.id}  ${o.hypothesis.title}`);
   if (res.status === "fixed") {
     console.log(`\n🏆 Fixed by ${res.winner}. Patch: ${join(res.outPath, "fix.patch")}`);
-    console.log(dim(`   Apply with: git -C ${repoDir} apply ${join(res.outPath, "fix.patch")}`));
+    console.log(dim(`   Apply with: git -C ${shellQuote(repoDir)} apply ${shellQuote(join(res.outPath, "fix.patch"))}`));
   } else if (res.status === "not_fixed") {
     console.log("\nNo hypothesis produced a passing fix.");
   } else {

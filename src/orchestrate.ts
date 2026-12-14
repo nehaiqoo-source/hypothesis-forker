@@ -143,7 +143,12 @@ export async function run(factory: BoxFactory, llm: Llm, opts: RunOptions, onEve
             winner = h.id;
             if (opts.firstWins) race.abort();
           }
-          log(verdict.passed ? "✔ tests pass" : verdict.touchedTests.length ? `✖ edited tests: ${verdict.touchedTests.join(", ")}` : `✖ tests fail (exit ${verdict.testExit})`);
+          log(
+            verdict.passed ? "✔ tests pass"
+            : verdict.touchedTests.length ? `✖ edited tests: ${verdict.touchedTests.join(", ")}`
+            : verdict.changedFiles.length === 0 ? "➖ no change: hypothesis ruled out"
+            : `✖ tests fail (exit ${verdict.testExit})`,
+          );
           return { hypothesis: h, fixer, verdict, ms: Date.now() - t0 };
         } catch (e) {
           log(`💥 ${(e as Error).message}`);

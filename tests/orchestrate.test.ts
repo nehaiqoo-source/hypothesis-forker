@@ -157,3 +157,12 @@ test("with firstWins, agents stopped by the winner are not judged", async () => 
   assert.equal(h2.verdict, undefined);
   assert.match(h2.error ?? "", /stopped/);
 });
+
+test("live log says 'no change' for an agent that changed nothing", async () => {
+  const repo = await fixtureRepo();
+  const t = tracked(localFactory(await mkdtemp(join(tmpdir(), "hf-boxes-"))));
+  const lines: string[] = [];
+  await run(t.factory, llm(), await opts(repo), (e) => e.type === "h" && e.id === "h2" && lines.push(e.text));
+  assert.ok(lines.some((l) => /no change/.test(l)), lines.join("\n"));
+  assert.ok(!lines.some((l) => /tests fail/.test(l)), lines.join("\n"));
+});
