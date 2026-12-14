@@ -18,6 +18,8 @@ export interface RunOptions {
   firstWins: boolean;
   maxSteps?: number;
   signal?: AbortSignal;
+  /** Output folder name for this run (default: the current time). */
+  stamp?: string;
 }
 
 export interface HypothesisOutcome {
@@ -36,7 +38,14 @@ export interface RunResult {
   failingOutput: string;
 }
 
-export type Event = { type: "phase"; text: string } | { type: "h"; id: string; text: string };
+export type PhaseKey = "create" | "install" | "test" | "hypothesize" | "fork" | "race" | "cleanup" | "warning";
+export type VerdictKind = "winner" | "pass" | "fail" | "no_change" | "edited_tests" | "stopped" | "error";
+
+export type Event =
+  | { type: "phase"; key: PhaseKey; text: string }
+  | { type: "hypotheses"; list: Hypothesis[] }
+  | { type: "h"; id: string; text: string }
+  | { type: "verdict"; id: string; kind: VerdictKind; steps?: number; ms: number };
 
 const GIT = "git -c user.email=forker@local -c user.name=hypothesis-forker";
 const DEFAULT_SETUP = "if [ -f package.json ]; then (npm ci --no-audit --no-fund || npm install --no-audit --no-fund); fi";
@@ -73,10 +82,10 @@ function abortError(): Error {
 }
 
 export async function run(factory: BoxFactory, llm: Llm, opts: RunOptions, onEvent: (e: Event) => void): Promise<RunResult> {
-  const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+  const stamp = opts.stamp ?? new Date().toISOString().replace(/[:.]/g, "-");
   const outPath = resolve(opts.outDir, stamp);
   await mkdir(join(outPath, "logs"), { recursive: true });
-  const phase = (text: string) => onEvent({ type: "phase", text });
+  const phase = (key: PhaseKey, text: string) => onEvent({ type: "phase", key, text });
   const check = () => {
     if (opts.signal?.aborted) throw abortError();
   };
@@ -84,14 +93,14 @@ export async function run(factory: BoxFactory, llm: Llm, opts: RunOptions, onEve
   const forks: Box[] = [];
   let base: Box | undefined;
   try {
-    phase("Creating base sandbox");
+    phase("create", "Creating base sandbox");
     base = await factory.create(`hf-base-${stamp.slice(11, 19)}`);
     check();
-    phase("Uploading repo, installing dependencies");
+    phase("install", "Uploading repo, installing dependencies");
     await prepareBase(base, opts);
     check();
 
-    phase(`Running tests: ${opts.testCmd}`);
+    phase("test", `Running tests: ${opts.testCmd}`);
     const first = await base.exec(opts.testCmd, { timeoutSeconds: TEST_TIMEOUT_SECONDS });
     const failingOutput = clip(first.stdout + first.stderr);
     if (first.exitCode === 0) {
@@ -100,14 +109,14 @@ export async function run(factory: BoxFactory, llm: Llm, opts: RunOptions, onEve
       return res;
     }
 
-    phase("Reading the repo and forming hypotheses");
+    phase("hypothesize", "Reading the repo and forming hypotheses");
     const context = await gatherContext(base);
     const hyps = await hypothesize(llm, { bug: opts.bug, context, failingOutput, n: opts.n });
     await writeFile(join(outPath, "hypotheses.json"), JSON.stringify(hyps, null, 2));
-    for (const h of hyps) onEvent({ type: "h", id: h.id, text: `${h.title}  (${h.location})` });
+    onEvent({ type: "hypotheses", list: hyps });
     check();
 
-    phase(`Forking ${hyps.length} sandboxes from the prepared base`);
+    phase("fork", `Forking ${hyps.length} sandboxes from the prepared base`);
     await base.stop();
     const settled = await Promise.allSettled(hyps.map((h) => base!.fork(`hf-${h.id}-${stamp.slice(11, 19)}`)));
     for (const s of settled) if (s.status === "fulfilled") forks.push(s.value);
@@ -115,7 +124,7 @@ export async function run(factory: BoxFactory, llm: Llm, opts: RunOptions, onEve
     if (failed) throw (failed as PromiseRejectedResult).reason;
     check();
 
-    phase("Racing hypotheses");
+    phase("race", "Racing hypotheses");
     const race = new AbortController();
     const onAbort = () => race.abort();
     opts.signal?.addEventListener("abort", onAbort);
@@ -136,6 +145,7 @@ export async function run(factory: BoxFactory, llm: Llm, opts: RunOptions, onEve
           if (race.signal.aborted) {
             const why = opts.signal?.aborted ? "stopped by user" : "stopped: another hypothesis already won";
             log(`■ ${why}`);
+            onEvent({ type: "verdict", id: h.id, kind: "stopped", steps: fixer.steps, ms: Date.now() - t0 });
             return { hypothesis: h, fixer, error: why, ms: Date.now() - t0 };
           }
           const verdict = await judge(box, opts.testCmd);
@@ -149,9 +159,16 @@ export async function run(factory: BoxFactory, llm: Llm, opts: RunOptions, onEve
             : verdict.changedFiles.length === 0 ? "➖ no change: hypothesis ruled out"
             : `✖ tests fail (exit ${verdict.testExit})`,
           );
+          const kind: VerdictKind =
+            verdict.passed ? (winner === h.id ? "winner" : "pass")
+            : verdict.touchedTests.length ? "edited_tests"
+            : verdict.changedFiles.length === 0 ? "no_change"
+            : "fail";
+          onEvent({ type: "verdict", id: h.id, kind, steps: fixer.steps, ms: Date.now() - t0 });
           return { hypothesis: h, fixer, verdict, ms: Date.now() - t0 };
         } catch (e) {
           log(`💥 ${(e as Error).message}`);
+          onEvent({ type: "verdict", id: h.id, kind: "error", ms: Date.now() - t0 });
           return { hypothesis: h, error: String((e as Error).message ?? e), ms: Date.now() - t0 };
         }
       }),
@@ -164,10 +181,10 @@ export async function run(factory: BoxFactory, llm: Llm, opts: RunOptions, onEve
     await writeFile(join(outPath, "report.md"), renderReport(opts, res, hyps));
     return res;
   } finally {
-    phase("Cleaning up sandboxes");
+    phase("cleanup", "Cleaning up sandboxes");
     const errs = (await Promise.allSettled(forks.map((f) => f.delete()))).filter((s) => s.status === "rejected");
     if (base) await base.delete().catch((e) => errs.push({ status: "rejected", reason: e }));
-    for (const e of errs) phase(`cleanup warning: ${(e as PromiseRejectedResult).reason}`);
+    for (const e of errs) phase("warning", `cleanup warning: ${(e as PromiseRejectedResult).reason}`);
   }
 }
 

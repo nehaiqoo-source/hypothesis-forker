@@ -1,21 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtemp, mkdir, writeFile, readFile, readdir, access } from "node:fs/promises";
+import { mkdtemp, readFile, readdir, access } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { run, type RunOptions } from "../src/orchestrate.ts";
+import { run, type Event, type RunOptions } from "../src/orchestrate.ts";
 import { localFactory } from "../src/local-box.ts";
 import type { Box, BoxFactory } from "../src/box.ts";
-import type { LlmRequest, Reply } from "../src/llm.ts";
-import { routedLlm, textReply, toolReply } from "./fake-llm.ts";
-
-async function fixtureRepo(value = "bad"): Promise<string> {
-  const dir = await mkdtemp(join(tmpdir(), "hf-repo-"));
-  await mkdir(join(dir, "test"));
-  await writeFile(join(dir, "value.txt"), value);
-  await writeFile(join(dir, "test", "check.sh"), "grep -q good value.txt");
-  return dir;
-}
+import { fixtureRepo, llm } from "./fixtures.ts";
+import { routedLlm } from "./fake-llm.ts";
+import type { Reply } from "../src/llm.ts";
 
 /** Wraps a factory so the test can see every box created and deleted, and make fork fail. */
 function tracked(inner: BoxFactory, opts: { failForkAfter?: number } = {}) {
@@ -53,24 +46,6 @@ function tracked(inner: BoxFactory, opts: { failForkAfter?: number } = {}) {
   };
 }
 
-const HYPS = [
-  { title: "Wrong value", location: "value.txt", reasoning: "says bad" },
-  { title: "Red herring", location: "test/check.sh", reasoning: "maybe grep" },
-];
-
-/** Hypothesizer gets HYPS; the "Wrong value" fixer fixes it unless fixable=false; the other gives up. */
-function llm(fixable = true) {
-  return routedLlm((req: LlmRequest): Reply => {
-    if (!req.tools) return textReply(JSON.stringify(HYPS));
-    const step = req.messages.length; // 1, 3, 5...
-    if (req.system.includes("Wrong value") && fixable) {
-      if (step === 1) return toolReply({ name: "write_file", input: { path: "value.txt", content: "good" } });
-      return toolReply({ name: "finish", input: { summary: "set value to good" } });
-    }
-    return toolReply({ name: "finish", input: { summary: "hypothesis is wrong" } });
-  });
-}
-
 async function opts(repoDir: string, extra: Partial<RunOptions> = {}): Promise<RunOptions> {
   return { repoDir, bug: "check fails", testCmd: "bash test/check.sh", n: 2, outDir: await mkdtemp(join(tmpdir(), "hf-out-")), firstWins: false, ...extra };
 }
@@ -81,7 +56,7 @@ test("fixes bug and writes fix.patch + report.md", async () => {
   const repo = await fixtureRepo();
   const t = tracked(localFactory(await mkdtemp(join(tmpdir(), "hf-boxes-"))));
   const events: string[] = [];
-  const res = await run(t.factory, llm(), await opts(repo), (e) => events.push(e.text));
+  const res = await run(t.factory, llm(), await opts(repo), (e) => "text" in e && events.push(e.text));
   assert.equal(res.status, "fixed");
   assert.equal(res.winner, "h1");
   assert.equal(res.outcomes.length, 2);
@@ -165,4 +140,22 @@ test("live log says 'no change' for an agent that changed nothing", async () => 
   await run(t.factory, llm(), await opts(repo), (e) => e.type === "h" && e.id === "h2" && lines.push(e.text));
   assert.ok(lines.some((l) => /no change/.test(l)), lines.join("\n"));
   assert.ok(!lines.some((l) => /tests fail/.test(l)), lines.join("\n"));
+});
+
+test("emits structured hypotheses and verdict events, and uses the given stamp", async () => {
+  const repo = await fixtureRepo();
+  const t = tracked(localFactory(await mkdtemp(join(tmpdir(), "hf-boxes-"))));
+  const events: Event[] = [];
+  const o = await opts(repo, { stamp: "2026-12-15T10-00-00-000Z" });
+  const res = await run(t.factory, llm(), o, (e) => events.push(e));
+  assert.equal(res.outPath, join(o.outDir, "2026-12-15T10-00-00-000Z"));
+  const hy = events.find((e) => e.type === "hypotheses");
+  assert.ok(hy && hy.type === "hypotheses");
+  assert.deepEqual(hy.list.map((h) => h.title), ["Wrong value", "Red herring"]);
+  const verdicts = events.filter((e) => e.type === "verdict").map((e) => e.type === "verdict" && `${e.id}:${e.kind}`).sort();
+  assert.deepEqual(verdicts, ["h1:winner", "h2:no_change"]);
+  const keys = events.filter((e) => e.type === "phase").map((e) => e.type === "phase" && e.key);
+  for (const k of ["create", "install", "test", "hypothesize", "fork", "race", "cleanup"]) assert.ok(keys.includes(k as never), `phase ${k}`);
+  // hypothesis titles are no longer sent as per-agent log lines
+  assert.ok(!events.some((e) => e.type === "h" && e.text.startsWith("Wrong value")));
 });

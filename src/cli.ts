@@ -101,10 +101,16 @@ async function main(): Promise<number> {
 
   const ids: string[] = [];
   const onEvent = (e: Event) => {
+    const tag = (id: string) => {
+      if (!ids.includes(id)) ids.push(id);
+      return color(COLORS[ids.indexOf(id) % COLORS.length], `[${id}]`);
+    };
     if (e.type === "phase") return console.log(`${color(1, "▸")} ${e.text}`);
-    if (!ids.includes(e.id)) ids.push(e.id);
-    const c = COLORS[ids.indexOf(e.id) % COLORS.length];
-    console.log(`  ${color(c, `[${e.id}]`)} ${e.text}`);
+    if (e.type === "hypotheses") {
+      for (const h of e.list) console.log(`  ${tag(h.id)} ${h.title}  (${h.location})`);
+      return;
+    }
+    if (e.type === "h") console.log(`  ${tag(e.id)} ${e.text}`);
   };
 
   console.log(dim(`hypothesis-forker · ${a.local ? "local folders" : "Archil sandboxes"} · ${a.model}`));
