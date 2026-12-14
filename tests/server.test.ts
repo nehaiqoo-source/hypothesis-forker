@@ -60,6 +60,7 @@ test("runs a repo, streams events to the end, and keeps it in history", async ()
     const { id } = await res.json();
     const events = await readEvents(`${s.url}/api/runs/${id}/events`);
     assert.ok(events.some((e) => e.type === "hypotheses"));
+    assert.ok(events.every((e) => typeof e.t === "number" && e.t >= 0), "every event carries ms since start");
     const done = events.at(-1);
     assert.equal(done.type, "done");
     assert.equal(done.status, "fixed");
@@ -133,6 +134,25 @@ test("stop ends a running run and the stream reports it", async () => {
     assert.equal(done.type, "done");
     assert.notEqual(done.status, "fixed");
     assert.equal((await post(`${s.url}/api/runs/nope/stop`, {})).status, 404);
+  } finally {
+    await s.close();
+  }
+});
+
+test("refuses requests for another host name, so a rebinding website cannot drive it", async () => {
+  const s = await server();
+  try {
+    const port = new URL(s.url).port;
+    const { request } = await import("node:http");
+    const status = (headers: Record<string, string>, method = "GET", path = "/api/runs") =>
+      new Promise<number>((ok, fail) => {
+        const r = request({ host: "127.0.0.1", port, path, method, headers }, (res) => { res.resume(); ok(res.statusCode!); });
+        r.on("error", fail);
+        r.end(method === "POST" ? "{}" : undefined);
+      });
+    assert.equal(await status({ host: `evil.example:${port}` }), 403);
+    assert.equal(await status({ host: `localhost:${port}` }), 200);
+    assert.equal(await status({ host: `127.0.0.1:${port}`, origin: "http://evil.example", "content-type": "application/json" }, "POST"), 403);
   } finally {
     await s.close();
   }

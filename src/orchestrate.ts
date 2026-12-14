@@ -57,7 +57,7 @@ async function mustExec(box: Box, cmd: string, what: string, timeoutSeconds?: nu
 }
 
 function tarRepo(repoDir: string): Promise<Uint8Array> {
-  const excludes = ["node_modules", ".git", "forker-out", ".venv", "venv"].flatMap((e) => ["--exclude", e]);
+  const excludes = ["node_modules", ".git", "forker-out", ".venv", "venv", ".env", ".env.*", "*.pem", ".DS_Store"].flatMap((e) => ["--exclude", e]);
   return new Promise((res, rej) => {
     const p = spawn("tar", ["czf", "-", ...excludes, "-C", repoDir, "."], { env: { ...process.env, COPYFILE_DISABLE: "1" } });
     const out: Buffer[] = [];

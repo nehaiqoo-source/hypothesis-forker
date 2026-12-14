@@ -7,7 +7,7 @@ const NAME = /^[A-Za-z0-9_.-]+$/;
 /** "github.com/owner/repo" style input → its parts, or null if it is not a plain GitHub repo URL. */
 export function parseGithubUrl(input: string): { owner: string; repo: string } | null {
   const m = input.trim().match(/^(?:https:\/\/)?(?:www\.)?github\.com\/([^/]+)\/([^/]+?)(?:\.git)?\/?$/);
-  if (!m || !NAME.test(m[1]) || !NAME.test(m[2])) return null;
+  if (!m || !NAME.test(m[1]) || !NAME.test(m[2]) || [m[1], m[2]].some((x) => x === "." || x === "..")) return null;
   return { owner: m[1], repo: m[2] };
 }
 
@@ -18,7 +18,7 @@ export interface ResolvedRepo {
 }
 
 async function gitClone(url: string, dest: string): Promise<void> {
-  const r = await runLocal("git", ["clone", "--depth", "1", "--quiet", url, dest], { timeoutSeconds: 300 });
+  const r = await runLocal("git", ["clone", "--depth", "1", "--quiet", "--", url, dest], { timeoutSeconds: 300 });
   if (r.exitCode !== 0) throw new Error(`could not clone ${url}: ${(r.stderr || r.stdout).trim()}`);
 }
 

@@ -30,7 +30,7 @@ export type DoneEvent = {
   failingOutput?: string;
   error?: string;
 };
-export type ServerEvent = Event | DoneEvent | { type: "start"; repo: string; bug: string; test: string; model: string; n: number };
+export type ServerEvent = (Event | DoneEvent | { type: "start"; repo: string; bug: string; test: string; model: string; n: number }) & { t?: number };
 
 interface RunMeta {
   id: string;
@@ -46,6 +46,7 @@ interface RunMeta {
 
 interface LiveRun {
   meta: RunMeta;
+  started: number;
   listeners: Set<ServerResponse>;
   abort: AbortController;
 }
@@ -107,7 +108,8 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; c
     }
   };
 
-  function emit(live: LiveRun, e: ServerEvent): void {
+  function emit(live: LiveRun, ev: ServerEvent): void {
+    const e = { ...ev, t: Date.now() - live.started };
     live.meta.events.push(e);
     for (const res of live.listeners) {
       res.write(`data: ${JSON.stringify(e)}\n\n`);
@@ -141,6 +143,7 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; c
     const id = new Date().toISOString().replace(/[:.]/g, "-");
     const live: LiveRun = {
       meta: { id, repo, bug, test, model, n, status: "running", events: [] },
+      started: Date.now(),
       listeners: new Set(),
       abort: new AbortController(),
     };
@@ -187,7 +190,13 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; c
     return out;
   }
 
+  let allowedHosts: string[] = [];
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    // Only answer to our own address: a website that rebinds its domain to 127.0.0.1 gets nothing.
+    if (!allowedHosts.includes(req.headers.host ?? "")) return sendJson(res, 403, { error: "unexpected Host header" });
+    const origin = req.headers.origin;
+    if (req.method !== "GET" && origin !== undefined && !allowedHosts.some((h) => origin === `http://${h}`))
+      return sendJson(res, 403, { error: "cross-origin request refused" });
     const url = new URL(req.url ?? "/", "http://localhost");
     const parts = url.pathname.split("/").filter(Boolean);
 
@@ -236,6 +245,7 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; c
   });
   await new Promise<void>((ok) => server.listen(opts.port, opts.host ?? "127.0.0.1", ok));
   const { port } = server.address() as AddressInfo;
+  allowedHosts = [`127.0.0.1:${port}`, `localhost:${port}`];
   return {
     url: `http://${opts.host ?? "127.0.0.1"}:${port}`,
     close: async () => {

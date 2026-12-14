@@ -2,3 +2,7 @@ node_modules/
 .superpowers/
 forker-out/
 .env
+.DS_Store
+site/
+*.log
+.vercel/

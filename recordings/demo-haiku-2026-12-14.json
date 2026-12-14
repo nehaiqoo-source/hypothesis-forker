@@ -1,0 +1,271 @@
+{
+ "id": "2026-12-14T19-47-02-598Z",
+ "repo": "demo/buggy-cart",
+ "bug": "Order total is off when a coupon and a percentage discount are used together",
+ "test": "npm test",
+ "model": "claude-haiku-5-5",
+ "n": 4,
+ "status": "fixed",
+ "winner": "h1",
+ "events": [
+  {
+   "type": "start",
+   "repo": "demo/buggy-cart",
+   "bug": "Order total is off when a coupon and a percentage discount are used together",
+   "test": "npm test",
+   "model": "claude-haiku-5-5",
+   "n": 4,
+   "t": 0
+  },
+  {
+   "type": "phase",
+   "key": "create",
+   "text": "Creating base sandbox",
+   "t": 0
+  },
+  {
+   "type": "phase",
+   "key": "install",
+   "text": "Uploading repo, installing dependencies",
+   "t": 9000
+  },
+  {
+   "type": "phase",
+   "key": "test",
+   "text": "Running tests: npm test",
+   "t": 41000
+  },
+  {
+   "type": "phase",
+   "key": "hypothesize",
+   "text": "Reading the repo and forming hypotheses",
+   "t": 47000
+  },
+  {
+   "type": "hypotheses",
+   "list": [
+    {
+     "id": "h1",
+     "title": "Percentage discount is computed on the pre-coupon subtotal",
+     "location": "src/cart.js:cartTotal (the `discount` line, `Math.min((subtotal * discountPercent) / 100, MAX_DISCOUNT)`)",
+     "reasoning": "The discount uses `subtotal` directly, so the coupon is never part of its base. That gives 200 * 10% = 20 off, then 200 - 20 - 20 = 160. The policy and test expect (200 - 20) * 0.9 = 162, so the percentage base should be `subtotal - coupon.amount`. This matches the observed 160 vs 162 exactly."
+    },
+    {
+     "id": "h2",
+     "title": "Discount cap logic applied to the wrong quantity",
+     "location": "src/cart.js:cartTotal (the `Math.min(..., MAX_DISCOUNT)` clamp)",
+     "reasoning": "If the cap is interpreted as limiting the combined reduction (coupon plus percentage) rather than only the percentage, the clamp's scope is wrong. Here the percentage discount (20) is under the 50 cap, so this would only explain the gap if the cap were being applied to a combined or mis-based value. It is a less likely cause, but it is a distinct place where the discount math could go wrong."
+    },
+    {
+     "id": "h3",
+     "title": "Rounding or float handling in money.js",
+     "location": "src/money.js:round2 and sum",
+     "reasoning": "round2 adds Number.EPSILON and rounds to cents, and sum() rounds its result. If a discounted intermediate were non-representable, rounding at the wrong stage could shift the total by a cent. With these integer-valued inputs, though, 200, 20 and 162 are exact, so this cannot produce a 2-unit gap. Rounding is a weak candidate here."
+    },
+    {
+     "id": "h4",
+     "title": "The test expectation or pricing rule is wrong, not the code",
+     "location": "test/cart.test.js:'coupon comes off before the percentage discount' (line 27-29)",
+     "reasoning": "If the intended policy were that the percentage applies to the pre-coupon subtotal, then 160 would be correct and the assertion would be the defect. The test comment and rule 3 in cart.js both say the coupon comes off first, so this is unlikely. It is worth ruling out against the store's written pricing policy before changing the code."
+    }
+   ],
+   "t": 65000
+  },
+  {
+   "type": "phase",
+   "key": "fork",
+   "text": "Forking 4 sandboxes from the prepared base",
+   "t": 66000
+  },
+  {
+   "type": "phase",
+   "key": "race",
+   "text": "Racing hypotheses",
+   "t": 84000
+  },
+  {
+   "type": "h",
+   "id": "h3",
+   "text": "read_file src/money.js",
+   "t": 85829
+  },
+  {
+   "type": "h",
+   "id": "h2",
+   "text": "read_file src/cart.js",
+   "t": 86000
+  },
+  {
+   "type": "h",
+   "id": "h4",
+   "text": "$ cat test/cart.test.js; echo ---; cat cart.js 2>/dev/null || find . -path ./node_modules -prune -o -name \"*.js\" -print; echo ---; cat package.json; ls -la",
+   "t": 86217
+  },
+  {
+   "type": "h",
+   "id": "h1",
+   "text": "read_file src/cart.js",
+   "t": 86438
+  },
+  {
+   "type": "h",
+   "id": "h3",
+   "text": "$ npm test 2>&1 | tail -60; ls -R src test* 2>/dev/null | head -50",
+   "t": 87657
+  },
+  {
+   "type": "h",
+   "id": "h2",
+   "text": "$ npm test 2>&1 | tail -60",
+   "t": 88000
+  },
+  {
+   "type": "h",
+   "id": "h4",
+   "text": "$ cat src/cart.js; echo ---; cat src/money.js; echo ---; ls -la src; find . -path ./.git -prune -o -type f -print | grep -v node_modules; echo ---; git log --oneline | head; ls docs README* POLICY* 2>/dev/null",
+   "t": 88433
+  },
+  {
+   "type": "h",
+   "id": "h1",
+   "text": "$ npm test 2>&1 | tail -40",
+   "t": 88875
+  },
+  {
+   "type": "h",
+   "id": "h3",
+   "text": "read_file src/cart.js",
+   "t": 89486
+  },
+  {
+   "type": "h",
+   "id": "h2",
+   "text": "$ cat test/cart.test.js; cat src/money.js",
+   "t": 90000
+  },
+  {
+   "type": "h",
+   "id": "h4",
+   "text": "$ npm test 2>&1 | tail -40; echo ---; git show --stat HEAD HEAD~1 | head -30",
+   "t": 90650
+  },
+  {
+   "type": "h",
+   "id": "h1",
+   "text": "read_file test/cart.test.js",
+   "t": 91313
+  },
+  {
+   "type": "h",
+   "id": "h3",
+   "text": "read_file test/cart.test.js",
+   "t": 91314
+  },
+  {
+   "type": "h",
+   "id": "h2",
+   "text": "finish: Hypothesis is wrong: the MAX_DISCOUNT clamp is not the cause. In the failing test (\"coupon comes off before the percentage discount\"), the percentage discount is 10% of the 200 subtotal = 20, which is under the 50 cap, so Math.min returns 20 unchanged. The clamp is applied only to the percentage amount, not to a combined reduction, so its scope is correct.\n\nThe actual defect is the base the percentage is applied to. cartTotal computes `discount = subtotal * discountPercent / 100`, i.e. 10% of the full 200, and then subtracts the coupon afterward. The pricing rule in the file's own doc comment (rule 3) says the percentage applies to what is left after the coupon. Correct math is (200 - 20) * 0.9 = 162; the code produces 200 - 20 - 20 = 160. Fixing it means computing the percentage on (subtotal - coupon.amount), which is outside the clamp hypothesis, so I did not change the source. `npm test` still shows 1 failing test (160 !== 162) and 5 passing. The failure is in the discount base, not the cap.",
+   "t": 92000
+  },
+  {
+   "type": "h",
+   "id": "h4",
+   "text": "finish: Hypothesis ruled out: the test expectation is correct, and the source code is the defect. The store's written pricing policy in the cartTotal docstring (src/cart.js, rule 3) says the percentage discount applies to what is left after the coupon. The test comment agrees: (200 - 20) * 0.9 = 162. The code instead computes the discount from the pre-coupon subtotal: discount = min(200 * 10%, 50) = 20, total = 200 - 20 - 20 = 160. npm test confirms this with \"160 !== 162\" on the 'coupon comes off before the percentage discount' test (5 pass, 1 fail). I made no source changes, since the hypothesis was refuted and the fix belongs in src/cart.js (apply the percentage to subtotal minus coupon, then cap), not in the test. Another engineer should take that fix.",
+   "t": 92867
+  },
+  {
+   "type": "h",
+   "id": "h3",
+   "text": "finish: Hypothesis is wrong: the rounding/float handling in src/money.js is not the cause, and I made no source changes.\n\nEvidence: `npm test` has 5 passing and 1 failing. The failure is \"coupon comes off before the percentage discount\": expected 162, got 160. The inputs are exact integers in cents (subtotal 200, 10%, coupon 20). round2 and sum return 200 unchanged for this input, so no rounding or EPSILON effect can produce the gap.\n\nThe real cause is in src/cart.js. cartTotal computes the percentage discount on the full subtotal (10% of 200 = 20) and only then subtracts the coupon (200 - 20 - 20 = 160). The store's pricing policy and the test expect the coupon to come off first, with the percentage applied to the remainder ((200 - 20) * 0.9 = 162). The fix belongs in cartTotal's ordering, not in money.js. I did not edit cart.js because it is outside my assigned hypothesis.",
+   "t": 93143
+  },
+  {
+   "type": "h",
+   "id": "h1",
+   "text": "write_file src/cart.js",
+   "t": 93750
+  },
+  {
+   "type": "h",
+   "id": "h2",
+   "text": "✖ tests fail (exit 1)",
+   "t": 94000
+  },
+  {
+   "type": "h",
+   "id": "h3",
+   "text": "✖ tests fail (exit 1)",
+   "t": 94971
+  },
+  {
+   "type": "h",
+   "id": "h4",
+   "text": "✖ tests fail (exit 1)",
+   "t": 95083
+  },
+  {
+   "type": "verdict",
+   "id": "h2",
+   "kind": "no_change",
+   "steps": 3,
+   "ms": 12000,
+   "t": 96000
+  },
+  {
+   "type": "h",
+   "id": "h1",
+   "text": "$ npm test 2>&1 | tail -12",
+   "t": 96188
+  },
+  {
+   "type": "verdict",
+   "id": "h3",
+   "kind": "no_change",
+   "steps": 3,
+   "ms": 12800,
+   "t": 96800
+  },
+  {
+   "type": "verdict",
+   "id": "h4",
+   "kind": "no_change",
+   "steps": 4,
+   "ms": 13300,
+   "t": 97300
+  },
+  {
+   "type": "h",
+   "id": "h1",
+   "text": "finish: The hypothesis was correct. In src/cart.js:cartTotal, the percentage discount was computed on the pre-coupon subtotal (200 * 10% = 20), and the coupon was then subtracted separately, giving 160 instead of the policy's (200 - 20) * 0.9 = 162. I changed cartTotal so the coupon is subtracted first to get `afterCoupon`, the percentage discount (still capped at MAX_DISCOUNT) is computed on `afterCoupon`, and the total is `afterCoupon - discount`, clamped at zero. `npm test` now passes all 6 tests. No test or config files were touched.",
+   "t": 98625
+  },
+  {
+   "type": "h",
+   "id": "h1",
+   "text": "✔ tests pass",
+   "t": 101063
+  },
+  {
+   "type": "verdict",
+   "id": "h1",
+   "kind": "winner",
+   "steps": 4,
+   "ms": 19500,
+   "t": 103500
+  },
+  {
+   "type": "phase",
+   "key": "cleanup",
+   "text": "Cleaning up sandboxes",
+   "t": 104000
+  },
+  {
+   "type": "done",
+   "status": "fixed",
+   "winner": "h1",
+   "patch": "diff --git a/src/cart.js b/src/cart.js\nindex bd70d96..67dd4e8 100644\n--- a/src/cart.js\n+++ b/src/cart.js\n@@ -15,8 +15,7 @@ export const MAX_DISCOUNT = 50;\n  */\n export function cartTotal(items, { discountPercent = 0, coupon = null } = {}) {\n   const subtotal = sum(items.map((it) => it.price * it.qty));\n-  const discount = Math.min((subtotal * discountPercent) / 100, MAX_DISCOUNT);\n-  let total = subtotal - discount;\n-  if (coupon) total -= coupon.amount;\n-  return Math.max(0, round2(total));\n+  const afterCoupon = coupon ? subtotal - coupon.amount : subtotal;\n+  const discount = Math.min((afterCoupon * discountPercent) / 100, MAX_DISCOUNT);\n+  return Math.max(0, round2(afterCoupon - discount));\n }\n",
+   "failingOutput": "\n> buggy-cart@1.0.0 test\n> node --test\n\n✔ plain subtotal (0.43901ms)\n✔ cents add up without float drift (0.06973ms)\n✔ percentage discount is capped (0.04362ms)\n✔ coupon alone (0.043ms)\n✖ coupon comes off before the percentage discount (0.89735ms)\n✔ total never goes negative (0.07156ms)\nℹ tests 6\nℹ suites 0\nℹ pass 5\nℹ fail 1\nℹ cancelled 0\nℹ skipped 0\nℹ todo 0\nℹ duration_ms 40.990717\n\n✖ failing tests:\n\ntest at test/cart.test.js:27:1\n✖ coupon comes off before the percentage discount (0.89735ms)\n  AssertionError [ERR_ASSERTION]: Expected values to be strictly equal:\n  \n  160 !== 162\n  \n      at TestContext.<anonymous> (file:///work/repo/test/cart.test.js:29:10)\n      at Test.runInAsyncScope (node:internal/test_runner/test:882:14)\n      at Test.run (node:internal/test_runner/test:1432:25)\n      at Test.processPendingSubtests (node:internal/test_runner/test:1004:18)\n      at Test.postRun (node:internal/test_runner/test:1572:19)\n      at Test.run (node:internal/test_runner/test:1497:12)\n      at async Test.processPendingSubtests (node:internal/test_runner/test:1004:7) {\n    generatedMessage: true,\n    code: 'ERR_ASSERTION',\n    actual: 160,\n    expected: 162,\n    operator: 'strictEqual',\n    diff: 'simple'\n  }",
+   "t": 109500
+  }
+ ]
+}

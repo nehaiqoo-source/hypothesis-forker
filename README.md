@@ -7,28 +7,34 @@ tries them all at once. It forms several competing theories about the root cause
 copy-on-write fork of a fully set-up sandbox, and lets a Claude agent try a fix in each fork. It keeps the
 fix that actually makes the tests pass and reports why the other theories failed.
 
-```
-$ npm run demo
-▸ Creating base sandbox
-▸ Uploading repo, installing dependencies
-▸ Running tests: npm test
-▸ Reading the repo and forming hypotheses
-  [h1] Rounding error in round2()  (src/money.js)
-  [h2] Coupon applied after the percentage discount  (src/cart.js:20)
-  [h3] Discount cap applied to the wrong amount  (src/cart.js:19)
-  [h4] Subtotal computed from rounded line items  (src/cart.js:18)
-▸ Forking 4 sandboxes from the prepared base
-▸ Racing hypotheses
-  [h2] read_file src/cart.js
-  [h1] $ npm test
-  ...
-  🏆 winner        h2  Coupon applied after the percentage discount
-  ❌ tests fail    h1  Rounding error in round2()
-  ...
-🏆 Fixed by h2. Patch: forker-out/<time>/fix.patch
+**Watch a recorded run:** HOSTED_URL (a replay of a real run: Claude Haiku 5.5 on Archil, no keys needed)
+
+Real run on the bundled demo bug, with Claude Haiku 5.5 on Archil (Dec 14, 2026):
+
+| | Hypothesis | Result |
+|---|---|---|
+| h1 | Percentage discount is computed on the pre-coupon subtotal | 🏆 fixed it in 4 steps (20 s); all 6 tests pass |
+| h2 | Discount cap applied to the wrong quantity | ruled itself out (12 s) |
+| h3 | Rounding or float handling in `money.js` | ruled itself out (13 s) |
+| h4 | The test expectation is wrong, not the code | ruled itself out (13 s) |
+
+The tempting suspect (a rounding helper) was tested and dropped in parallel, and the winning patch changes
+three lines of `src/cart.js`.
+
+## The app
+
+```bash
+npm start        # opens http://127.0.0.1:4173
 ```
 
-*(The run above is illustrative. Real hypotheses come from the model.)*
+Fill in a repo (a local folder or a `github.com/owner/repo` URL), what is wrong, and the test command, then
+**Start the race**. The page shows each step live: the base sandbox being prepared, one lane per hypothesis
+branching off it, every file each agent reads or edits and every command it runs, then a verdict per lane.
+The winning patch is shown as a diff you can copy or download. Past runs stay in the list and replay.
+
+- `npm run rehearsal` runs the same page on local folders with a scripted model: free, for trying the UI.
+- The server listens on 127.0.0.1 only and refuses other host names and cross-site requests.
+- `npm run build:site` builds `site/`, the hosted replay page, from `recordings/*.json`.
 
 ## How it uses Archil
 
@@ -61,7 +67,7 @@ cp .env.example .env   # then paste your keys into .env (or export them in your 
   (and `ARCHIL_REGION`, default `aws-us-east-1`).
 - **Claude**: run `ant auth login`, or set `ANTHROPIC_API_KEY`.
 
-## Run it
+## Run it from the terminal
 
 ```bash
 # the bundled demo: a shopping cart with one seeded bug
@@ -72,7 +78,7 @@ npm run demo:local      # same flow, local temp folders, no Archil account neede
 node --env-file-if-exists=.env src/cli.ts --repo ../my-app --bug "login fails when email has a plus sign" --test "npm test"
 ```
 
-Useful options: `-n 5` (number of hypotheses, default 4), `--first-wins` (stop the others once one
+Prefer a terminal? The same flow runs as a CLI. Useful options: `-n 5` (number of hypotheses, default 4), `--first-wins` (stop the others once one
 passes), `--setup "pip install -r requirements.txt"` with `--image python:3.13` for Python repos.
 `node src/cli.ts --help` lists everything.
 
@@ -96,6 +102,9 @@ in parallel instead of one after another.
 ## Limits
 
 - Free Archil plans run 5 sandboxes at once. The default of 4 hypotheses fits next to the base.
+- Archil reserves vCPU × time-to-live from the monthly quota when a sandbox starts, so sandboxes are small
+  (1 vCPU, 2 GiB, 20 minutes). The app tells you when the month's quota is used up.
+- Files named `.env`, `.env.*` and `*.pem` are never uploaded, and agent commands never see your keys.
 - Each agent gets 15 steps by default (`--max-steps`). Each test run has a 10-minute timeout.
 - Repos are uploaded without `node_modules`, `.git` and virtualenvs; dependencies are installed fresh.
 

@@ -63,3 +63,16 @@ test("exec does not leak the outer test runner's NODE_TEST_CONTEXT", async () =>
   const r = await box.exec('echo "ctx=${NODE_TEST_CONTEXT:-none}"');
   assert.equal(r.stdout, "ctx=none\n");
 });
+
+test("runLocal does not pass Claude or Archil keys to commands", async () => {
+  const { runLocal: rl } = await import("../src/local-box.ts");
+  process.env.ARCHIL_API_KEY = "secret-a";
+  process.env.ANTHROPIC_API_KEY = "secret-b";
+  try {
+    const r = await rl("bash", ["-c", "echo \"[$ARCHIL_API_KEY][$ANTHROPIC_API_KEY]\""]);
+    assert.equal(r.stdout.trim(), "[][]");
+  } finally {
+    delete process.env.ARCHIL_API_KEY;
+    delete process.env.ANTHROPIC_API_KEY;
+  }
+});

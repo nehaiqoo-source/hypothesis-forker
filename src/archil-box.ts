@@ -75,9 +75,10 @@ export function archilFactory(opts: ArchilFactoryOptions): BoxFactory {
       const sb = await client.sandboxes.create({
         name,
         baseImage: opts.image,
-        vcpuCount: 2,
-        memSizeMiB: 4096,
-        maxTtlSeconds: 1800,
+        // Small on purpose: Archil reserves vCPU x TTL from the monthly quota up front.
+        vcpuCount: 1,
+        memSizeMiB: 2048,
+        maxTtlSeconds: 1200,
         onTimeout: "delete",
         labels: { app: "hypothesis-forker" },
       });

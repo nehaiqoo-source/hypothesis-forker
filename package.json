@@ -14,7 +14,10 @@
     "smoke:archil": "node --env-file-if-exists=.env scripts/smoke-archil.ts",
     "typecheck": "tsc -p .",
     "demo": "node --env-file-if-exists=.env src/cli.ts --repo demo/buggy-cart --bug \"Order total is off when a coupon and a percentage discount are used together\" --test \"npm test\"",
-    "demo:local": "npm run demo -- --local"
+    "demo:local": "npm run demo -- --local",
+    "start": "node --env-file-if-exists=.env src/app.ts",
+    "rehearsal": "HF_REHEARSAL=1 node src/app.ts",
+    "build:site": "node scripts/build-site.ts"
   },
   "license": "MIT",
   "dependencies": {

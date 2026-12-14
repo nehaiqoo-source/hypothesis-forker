@@ -14,7 +14,9 @@ export function runLocal(
   return new Promise((resolve, reject) => {
     // A box should look like a fresh machine: drop the node test runner's channel marker,
     // which makes a nested `node --test` report to the parent instead of exiting non-zero.
-    const { NODE_TEST_CONTEXT: _drop, ...env } = process.env;
+    const { NODE_TEST_CONTEXT: _drop, ...rest } = process.env;
+    // Model-chosen commands never see the keys this tool runs with.
+    const env = Object.fromEntries(Object.entries(rest).filter(([k]) => !/^(ARCHIL_|ANTHROPIC_)/.test(k)));
     const child = spawn(cmd, args, {
       cwd: opts.cwd,
       env,
