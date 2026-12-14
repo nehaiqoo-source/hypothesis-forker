@@ -39,7 +39,7 @@ class ArchilBox implements Box {
   async uploadTar(tarGz: Uint8Array, destDir: string): Promise<void> {
     const tmp = "/tmp/hf-upload.tgz";
     await this.sb.files.uploadFile(tarGz, tmp);
-    await this.mustExec(`mkdir -p ${q(destDir)} && tar xzf ${tmp} -C ${q(destDir)} && rm -f ${tmp}`);
+    await this.mustExec(`mkdir -p ${q(destDir)} && tar xzf ${tmp} --no-same-owner -C ${q(destDir)} && rm -f ${tmp}`);
   }
 
   async fork(name: string): Promise<Box> {
