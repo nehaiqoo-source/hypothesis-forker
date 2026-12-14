@@ -1,0 +1,110 @@
+# Hypothesis Forker 🔀🐛
+
+**A debugging agent that races its hypotheses in parallel forked Archil sandboxes.**
+
+When a test fails, a person usually tries one theory, rolls it back, then tries the next. Hypothesis Forker
+tries them all at once. It forms several competing theories about the root cause, gives each one its own
+copy-on-write fork of a fully set-up sandbox, and lets a Claude agent try a fix in each fork. It keeps the
+fix that actually makes the tests pass and reports why the other theories failed.
+
+```
+$ npm run demo
+▸ Creating base sandbox
+▸ Uploading repo, installing dependencies
+▸ Running tests: npm test
+▸ Reading the repo and forming hypotheses
+  [h1] Rounding error in round2()  (src/money.js)
+  [h2] Coupon applied after the percentage discount  (src/cart.js:20)
+  [h3] Discount cap applied to the wrong amount  (src/cart.js:19)
+  [h4] Subtotal computed from rounded line items  (src/cart.js:18)
+▸ Forking 4 sandboxes from the prepared base
+▸ Racing hypotheses
+  [h2] read_file src/cart.js
+  [h1] $ npm test
+  ...
+  🏆 winner        h2  Coupon applied after the percentage discount
+  ❌ tests fail    h1  Rounding error in round2()
+  ...
+🏆 Fixed by h2. Patch: forker-out/<time>/fix.patch
+```
+
+*(The run above is illustrative. Real hypotheses come from the model.)*
+
+## How it uses Archil
+
+Every hypothesis needs the same starting point: the repo uploaded, dependencies installed, a git baseline.
+Doing that N times would be slow. Archil sandbox **forks** solve it.
+
+1. **`sandboxes.create`**: one base sandbox (Firecracker microVM, `node:24-bookworm`).
+2. **`files.uploadFile` + `exec`**: the repo is uploaded as a tarball, `git init`, and `npm ci` runs **once**.
+3. **`stop` + `fork` × N**: the base is stopped and forked once per hypothesis. Each fork is a
+   copy-on-write branch of the base's root disk, so every agent starts in a fully set-up machine
+   in seconds, and changes in one fork never leak into another.
+4. **`exec`, `files.uploadFile/downloadFile`**: each agent reads files, edits them, and runs the tests in its own fork.
+5. **Judging**: the orchestrator runs the test command itself in each fork and reads `git diff`.
+   A fix wins only if the tests pass **and** no test file was edited.
+6. **`delete`**: every fork, then the base, is deleted at the end, also on errors and Ctrl-C.
+
+The code is in [`src/archil-box.ts`](src/archil-box.ts) (about 90 lines). The rest of the app talks to a
+small `Box` interface, so the same flow also runs on local temp folders with `--local`.
+
+## Setup
+
+Needs Node 22.19+ (it runs the TypeScript directly, no build step).
+
+```bash
+npm install
+cp .env.example .env   # then fill in your keys, or export them in your shell
+```
+
+- **Archil**: create an API key at <https://console.archil.com/api-keys> and set `ARCHIL_API_KEY`
+  (and `ARCHIL_REGION`, default `aws-us-east-1`).
+- **Claude**: run `ant auth login`, or set `ANTHROPIC_API_KEY`.
+
+## Run it
+
+```bash
+# the bundled demo: a shopping cart with one seeded bug
+npm run demo            # on Archil sandboxes
+npm run demo:local      # same flow, local temp folders, no Archil account needed
+
+# your own repo
+node src/cli.ts --repo ../my-app --bug "login fails when email has a plus sign" --test "npm test"
+```
+
+Useful options: `-n 5` (number of hypotheses, default 4), `--first-wins` (stop the others once one
+passes), `--setup "pip install -r requirements.txt"` with `--image python:3.13` for Python repos.
+`node src/cli.ts --help` lists everything.
+
+Output goes to `forker-out/<timestamp>/`:
+
+| File | What |
+|---|---|
+| `fix.patch` | The winning change. Apply with `git apply`. Your repo is never modified. |
+| `report.md` | Every hypothesis, what its agent did, and why it won or lost. |
+| `hypotheses.json` | The hypotheses as the model wrote them. |
+| `logs/h<N>.log` | Each agent's actions. |
+
+## The demo bug
+
+[`demo/buggy-cart`](demo/buggy-cart) is a cart total with a percentage discount (capped at $50) and a
+fixed-amount coupon. One of six tests fails: the total is off when a coupon and a discount are used
+together. The tempting guess is a rounding bug (there is a `round2` helper sitting right there). The real
+cause is the order of operations. That is the point of racing hypotheses: the wrong guesses get ruled out
+in parallel instead of one after another.
+
+## Limits
+
+- Free Archil plans run 5 sandboxes at once. The default of 4 hypotheses fits next to the base.
+- Each agent gets 15 steps by default (`--max-steps`). Each test run has a 10-minute timeout.
+- Repos are uploaded without `node_modules`, `.git` and virtualenvs; dependencies are installed fresh.
+
+## Development
+
+```bash
+npm test             # unit + integration tests (local boxes, scripted model, no keys needed)
+npm run typecheck
+npm run smoke:archil # live check of the Archil box against your account (needs ARCHIL_API_KEY)
+```
+
+Built for the Archil Holiday Hackathon.

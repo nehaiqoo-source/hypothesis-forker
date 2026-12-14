@@ -1,0 +1,8 @@
+{
+  "name": "buggy-cart",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Demo repo for hypothesis-forker: a cart total with one seeded bug.",
+  "scripts": { "test": "node --test" }
+}

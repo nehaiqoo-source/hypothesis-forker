@@ -1,0 +1,38 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { runLocal } from "../src/local-box.ts";
+
+const cli = fileURLToPath(new URL("../src/cli.ts", import.meta.url));
+const node = (...args: string[]) => runLocal(process.execPath, [cli, ...args]);
+
+test("--help prints usage and exits 0", async () => {
+  const r = await node("--help");
+  assert.equal(r.exitCode, 0);
+  assert.match(r.stdout, /--repo/);
+  assert.match(r.stdout, /--local/);
+});
+
+test("missing --repo exits 2 with a message", async () => {
+  const r = await node("--bug", "x", "--test", "npm test", "--local");
+  assert.equal(r.exitCode, 2);
+  assert.match(r.stderr, /--repo/);
+});
+
+test("repo that does not exist exits 2", async () => {
+  const r = await node("--repo", "/nope/nowhere", "--bug", "x", "--test", "npm test", "--local");
+  assert.equal(r.exitCode, 2);
+  assert.match(r.stderr, /not a directory|does not exist/);
+});
+
+test("Archil mode without ARCHIL_API_KEY exits 2", async () => {
+  const r = await runLocal("env", ["-u", "ARCHIL_API_KEY", process.execPath, cli, "--repo", ".", "--bug", "x", "--test", "true"]);
+  assert.equal(r.exitCode, 2);
+  assert.match(r.stderr, /ARCHIL_API_KEY/);
+});
+
+test("--hypotheses must be between 1 and 8", async () => {
+  const r = await node("--repo", ".", "--bug", "x", "--test", "true", "--local", "-n", "0");
+  assert.equal(r.exitCode, 2);
+  assert.match(r.stderr, /hypotheses/);
+});
