@@ -36,3 +36,16 @@ test("--hypotheses must be between 1 and 8", async () => {
   assert.equal(r.exitCode, 2);
   assert.match(r.stderr, /hypotheses/);
 });
+
+test("missing Claude credentials: exit 3 with a hint naming ANTHROPIC_API_KEY", async () => {
+  const { mkdtemp, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const repo = await mkdtemp(join(tmpdir(), "hf-cli-"));
+  await writeFile(join(repo, "v.txt"), "bad");
+  const out = await mkdtemp(join(tmpdir(), "hf-cli-out-"));
+  const r = await runLocal("env", ["-u", "ANTHROPIC_API_KEY", "-u", "ANTHROPIC_AUTH_TOKEN", "HOME=" + repo, process.execPath, cli,
+    "--local", "--repo", repo, "--bug", "x", "--test", "grep -q good v.txt", "--out", out]);
+  assert.equal(r.exitCode, 3, r.stderr);
+  assert.match(r.stderr, /ANTHROPIC_API_KEY/);
+});

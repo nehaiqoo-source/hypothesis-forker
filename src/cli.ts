@@ -131,7 +131,10 @@ async function main(): Promise<number> {
 main().then(
   (code) => process.exit(code),
   (e) => {
-    console.error(`error: ${(e as Error).message ?? e}`);
+    const msg = String((e as Error).message ?? e);
+    console.error(`error: ${msg}`);
+    if (/authentication|api[-_ ]?key|x-api-key/i.test(msg))
+      console.error("hint: set ANTHROPIC_API_KEY, or run `ant auth login`, so the agent can reach Claude.");
     process.exit(3);
   },
 );
