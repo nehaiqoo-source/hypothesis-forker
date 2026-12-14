@@ -54,7 +54,7 @@ Needs Node 22.19+ (it runs the TypeScript directly, no build step).
 
 ```bash
 npm install
-cp .env.example .env   # then fill in your keys, or export them in your shell
+cp .env.example .env   # then paste your keys into .env (or export them in your shell)
 ```
 
 - **Archil**: create an API key at <https://console.archil.com/api-keys> and set `ARCHIL_API_KEY`
@@ -69,7 +69,7 @@ npm run demo            # on Archil sandboxes
 npm run demo:local      # same flow, local temp folders, no Archil account needed
 
 # your own repo
-node src/cli.ts --repo ../my-app --bug "login fails when email has a plus sign" --test "npm test"
+node --env-file-if-exists=.env src/cli.ts --repo ../my-app --bug "login fails when email has a plus sign" --test "npm test"
 ```
 
 Useful options: `-n 5` (number of hypotheses, default 4), `--first-wins` (stop the others once one

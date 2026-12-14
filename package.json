@@ -11,9 +11,9 @@
   },
   "scripts": {
     "test": "node --test --test-reporter=spec 'tests/**/*.test.ts'",
-    "smoke:archil": "node scripts/smoke-archil.ts",
+    "smoke:archil": "node --env-file-if-exists=.env scripts/smoke-archil.ts",
     "typecheck": "tsc -p .",
-    "demo": "node src/cli.ts --repo demo/buggy-cart --bug \"Order total is off when a coupon and a percentage discount are used together\" --test \"npm test\"",
+    "demo": "node --env-file-if-exists=.env src/cli.ts --repo demo/buggy-cart --bug \"Order total is off when a coupon and a percentage discount are used together\" --test \"npm test\"",
     "demo:local": "npm run demo -- --local"
   },
   "license": "MIT",
