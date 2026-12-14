@@ -7,7 +7,7 @@ tries them all at once. It forms several competing theories about the root cause
 copy-on-write fork of a fully set-up sandbox, and lets a Claude agent try a fix in each fork. It keeps the
 fix that actually makes the tests pass and reports why the other theories failed.
 
-**Watch a recorded run:** HOSTED_URL (a replay of a real run: Claude Haiku 5.5 on Archil, no keys needed)
+**Watch a recorded run:** https://hypothesis-forker.vercel.app (a replay of a real run: Claude Haiku 5.5 on Archil, no keys needed)
 
 Real run on the bundled demo bug, with Claude Haiku 5.5 on Archil (Dec 14, 2026):
 
