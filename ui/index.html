@@ -27,6 +27,7 @@
     --mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
   }
   * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
   body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--sans); }
   button, input, textarea, select { font: inherit; color: inherit; }
   :focus-visible { outline: 2px solid var(--l2); outline-offset: 2px; }
@@ -80,7 +81,7 @@
 
   .runhead { display: flex; justify-content: space-between; gap: 16px; align-items: flex-start; margin-bottom: 18px; }
   .runhead h2 { font-size: 20px; margin: 0 0 4px; max-width: 60ch; }
-  .runhead p { margin: 0; color: var(--ink-soft); font-size: 13px; font-family: var(--mono); word-break: break-all; }
+  .runhead p { overflow-wrap: anywhere; margin: 0; color: var(--ink-soft); font-size: 13px; font-family: var(--mono); }
   .clock { font-family: var(--mono); font-size: 14px; color: var(--ink-soft); white-space: nowrap; }
 
   .steps { display: flex; gap: 0; list-style: none; padding: 0; margin: 0 0 24px; counter-reset: s; }
@@ -97,7 +98,7 @@
   .fork { display: grid; grid-template-columns: 74px minmax(0, 1fr); }
   .trunk { position: relative; }
   .trunk svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-  .basechip { position: absolute; left: 0; top: 10px; font-size: 11px; font-weight: 600; color: var(--ink-soft); width: 60px; line-height: 1.2; }
+  .basechip { position: absolute; left: 0; top: 2px; font-size: 11px; font-weight: 600; color: var(--ink-soft); width: 60px; line-height: 1.2; }
   .lanes { display: flex; flex-direction: column; gap: 12px; }
   .lane { border: 1px solid var(--rule); border-left: 4px solid var(--c); border-radius: 8px; padding: 12px 14px; background: var(--panel); transition: background .4s, border-color .4s; }
   .lane.winner { background: var(--win-bg); border-color: var(--win); border-left-color: var(--win); }
@@ -143,15 +144,22 @@
   .replay { display: flex; flex-direction: column; gap: 12px; }
   .replay h2 { font-size: 17px; margin: 0; }
   .replay p { margin: 0; font-size: 14px; color: var(--ink-soft); }
-  .replay pre { margin: 0; font: 12.5px/1.6 var(--mono); background: #f6f8fa; border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; overflow: auto; }
+  .replay pre { white-space: pre-wrap; word-break: break-all; margin: 0; font: 12.5px/1.6 var(--mono); background: #f6f8fa; border: 1px solid var(--rule); border-radius: 6px; padding: 10px 12px; overflow: auto; }
   .replay a { color: var(--l2); font-weight: 600; }
+  .runhead > div:last-child { flex-shrink: 0; }
   .speed { display: flex; gap: 4px; align-items: center; font-size: 12.5px; color: var(--ink-soft); margin-top: 6px; justify-content: flex-end; }
-  .speed button { border: 1px solid var(--rule); background: var(--panel); border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 12.5px; }
+  .speed button { white-space: nowrap; border: 1px solid var(--rule); background: var(--panel); border-radius: 4px; padding: 2px 8px; cursor: pointer; font-size: 12.5px; }
   .speed button[aria-pressed="true"] { background: var(--ink); color: #fff; border-color: var(--ink); }
   @media (max-width: 900px) {
     main { grid-template-columns: 1fr; padding: 16px; }
-    header { flex-wrap: wrap; padding: 14px 16px; }
-    .keys { margin-left: 0; width: 100%; }
+    header { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; padding: 14px 16px; }
+    .keys { margin-left: 0; grid-column: 1 / -1; }
+    .runhead { flex-direction: column; gap: 8px; }
+    .speed { justify-content: flex-start; flex-wrap: wrap; }
+    .lane { padding: 10px 12px; }
+    .lane-top { flex-wrap: wrap; row-gap: 4px; }
+    .lane-top .chip { order: 3; width: 100%; }
+    body.static .stage { order: -1; min-height: 0; }
     .steps li { font-size: 0; }
     .steps li.now { font-size: 12px; }
     .fork { grid-template-columns: 40px minmax(0, 1fr); }
@@ -290,6 +298,7 @@ async function api(path, body) {
 async function boot() {
   config = await api("/api/config");
   if (STATIC) {
+    document.body.classList.add("static");
     $("#formPanel").hidden = true;
     $("#replayPanel").hidden = false;
     $("#keys").append(el("span", "key", "Recorded replay"));
@@ -298,9 +307,10 @@ async function boot() {
     $("#replayBtn").onclick = () => {
       if (!STATIC.runs[0]) return;
       watch(STATIC.runs[0].id);
-      if (matchMedia("(max-width: 900px)").matches) $("#stage").scrollIntoView({ behavior: "smooth" });
+      $("#stage").scrollIntoView({ behavior: "smooth", block: "nearest" });
     };
     await loadHistory();
+    if (STATIC.runs[0]) watch(STATIC.runs[0].id);
     return;
   }
   const keys = $("#keys");
@@ -481,7 +491,7 @@ function drawBranches() {
   svg.replaceChildren();
   const ids = Object.keys(lanes);
   if (!ids.length) return;
-  const sy = 40, sx = 8, ex = trunk.width;
+  const sy = 56, sx = 8, ex = trunk.width;
   const base = document.createElementNS(ns, "circle");
   base.setAttribute("cx", sx); base.setAttribute("cy", sy); base.setAttribute("r", 6); base.setAttribute("fill", "#1c2430");
   for (const id of ids) {
