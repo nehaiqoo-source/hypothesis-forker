@@ -1,0 +1,13 @@
+{
+  "name": "hypothesis-forker",
+  "version": "0.1.0",
+  "description": "Race bug-fix hypotheses in parallel forked Archil sandboxes; keep the fix that passes the tests.",
+  "type": "module",
+  "bin": { "hypothesis-forker": "src/cli.ts" },
+  "engines": { "node": ">=22.19" },
+  "scripts": {
+    "test": "node --test --test-reporter=spec 'tests/**/*.test.ts'",
+    "smoke:archil": "node scripts/smoke-archil.ts"
+  },
+  "license": "MIT"
+}
