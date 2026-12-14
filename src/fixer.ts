@@ -40,7 +40,7 @@ Suspected location: ${h.location}
 Reasoning: ${h.reasoning}
 
 Work only along this hypothesis. Make the smallest change to source code that fixes the bug.
-Do not edit test files or test configuration: a fix that changes tests is rejected.
+Do not edit test files, test configuration, or the test script in package.json: a fix that changes them is rejected.\nIf you want a scratch reproduction script, put it under /tmp, not in the repo.
 Run the test command \`${input.testCmd}\` to check your fix. If the evidence shows your hypothesis is
 wrong, say so and finish without forcing a fix. Call finish when done.`;
 }
@@ -93,7 +93,7 @@ export async function runFixer(llm: Llm, box: Box, input: FixerInput): Promise<F
   let summary = "";
   let steps = 0;
   while (steps < maxSteps && !input.signal?.aborted) {
-    const reply = await llm.send({ system: system(input), messages, tools: TOOLS });
+    const reply = await llm.send({ system: system(input), messages, tools: TOOLS, signal: input.signal });
     steps++;
     messages.push({ role: "assistant", content: reply.content });
     const text = replyText(reply);

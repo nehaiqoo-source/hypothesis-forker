@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { REPO_DIR, type Box, type BoxFactory } from "./box.ts";
 import { runFixer, type FixerResult } from "./fixer.ts";
 import { gatherContext, hypothesize, type Hypothesis } from "./hypothesize.ts";
-import { clip, judge, TEST_TIMEOUT_SECONDS, type Verdict } from "./judge.ts";
+import { BASELINE_TAG, clip, judge, TEST_TIMEOUT_SECONDS, type Verdict } from "./judge.ts";
 import type { Llm } from "./llm.ts";
 import { renderReport } from "./report.ts";
 
@@ -65,7 +65,7 @@ async function prepareBase(base: Box, opts: RunOptions): Promise<void> {
   await base.uploadTar(await tarRepo(opts.repoDir), REPO_DIR);
   await mustExec(base, `git init -q && printf '%s\\n' ${IGNORE.map((i) => `'${i}'`).join(" ")} >> .git/info/exclude && git add -A && ${GIT} commit -qm baseline`, "git baseline");
   await mustExec(base, opts.setupCmd ?? DEFAULT_SETUP, "setup", 900);
-  await mustExec(base, `git add -A && ${GIT} commit -qm setup --allow-empty`, "git commit after setup");
+  await mustExec(base, `git add -A && ${GIT} commit -qm setup --allow-empty && git tag -f ${BASELINE_TAG}`, "git commit after setup");
 }
 
 function abortError(): Error {
@@ -133,6 +133,11 @@ export async function run(factory: BoxFactory, llm: Llm, opts: RunOptions, onEve
         const t0 = Date.now();
         try {
           const fixer = await runFixer(llm, box, { bug: opts.bug, hypothesis: h, testCmd: opts.testCmd, maxSteps: opts.maxSteps, log, signal: race.signal });
+          if (race.signal.aborted) {
+            const why = opts.signal?.aborted ? "stopped by user" : "stopped: another hypothesis already won";
+            log(`■ ${why}`);
+            return { hypothesis: h, fixer, error: why, ms: Date.now() - t0 };
+          }
           const verdict = await judge(box, opts.testCmd);
           if (verdict.passed && !winner) {
             winner = h.id;

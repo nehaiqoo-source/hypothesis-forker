@@ -15,7 +15,7 @@ const factory = archilFactory({
 });
 
 const base = await factory.create("hf-smoke-base");
-let child;
+let children: Awaited<ReturnType<typeof base.fork>>[] = [];
 try {
   await base.writeFile("/work/repo/a.txt", "1");
   assert.equal(await base.readFile("/work/repo/a.txt"), "1");
@@ -23,12 +23,14 @@ try {
   console.log(r.stdout.trim());
   assert.equal(r.exitCode, 0);
   await base.stop();
-  child = await base.fork("hf-smoke-child");
-  await child.writeFile("/work/repo/a.txt", "2");
-  assert.equal(await child.readFile("/work/repo/a.txt"), "2");
-  console.log("smoke ok: create, write, read, exec, stop, fork");
+  // the orchestrator forks one stopped base several times at once
+  children = await Promise.all([base.fork("hf-smoke-child-1"), base.fork("hf-smoke-child-2")]);
+  await children[0].writeFile("/work/repo/a.txt", "2");
+  assert.equal(await children[0].readFile("/work/repo/a.txt"), "2");
+  assert.equal(await children[1].readFile("/work/repo/a.txt"), "1");
+  console.log("smoke ok: create, write, read, exec, stop, 2 concurrent forks isolated");
 } finally {
-  if (child) await child.delete();
+  for (const c of children) await c.delete();
   await base.delete();
   console.log("cleaned up");
 }

@@ -11,6 +11,8 @@ export interface LlmRequest {
   messages: Msg[];
   tools?: Tool[];
   maxTokens?: number;
+  /** Cancels the in-flight request (Ctrl-C, or another hypothesis won). */
+  signal?: AbortSignal;
 }
 
 /** The one call the agent code needs; tests swap in a scripted fake. */
@@ -36,7 +38,7 @@ export function anthropicLlm(model: string = DEFAULT_MODEL, apiKey?: string): Ll
         // On a policy decline, the API retries the same request on a fallback model.
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default",
-      });
+      }, { signal: req.signal });
       if (reply.stop_reason === "refusal") {
         throw new Error(`model declined the request (${reply.stop_details?.category ?? "no category"})`);
       }

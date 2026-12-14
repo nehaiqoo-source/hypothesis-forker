@@ -140,3 +140,20 @@ test("a fixer that throws is recorded as an error, others still run", async () =
   const h2 = res.outcomes.find((o) => o.hypothesis.id === "h2");
   assert.match(h2?.error ?? "", /rate limited/);
 });
+
+test("with firstWins, agents stopped by the winner are not judged", async () => {
+  const repo = await fixtureRepo();
+  const t = tracked(localFactory(await mkdtemp(join(tmpdir(), "hf-boxes-"))));
+  const base = llm();
+  const l = routedLlm((req) => {
+    const r = base.send(req);
+    // slow down the loser so the winner finishes first
+    if (req.tools && req.system.includes("Red herring")) return new Promise((ok) => setTimeout(() => ok(r), 300)) as unknown as Reply;
+    return r as unknown as Reply;
+  });
+  const res = await run(t.factory, l, await opts(repo, { firstWins: true }), () => {});
+  assert.equal(res.winner, "h1");
+  const h2 = res.outcomes.find((o) => o.hypothesis.id === "h2")!;
+  assert.equal(h2.verdict, undefined);
+  assert.match(h2.error ?? "", /stopped/);
+});

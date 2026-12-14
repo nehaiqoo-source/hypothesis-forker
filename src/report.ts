@@ -40,6 +40,7 @@ export function renderReport(opts: RunOptions, res: RunResult, hyps: Hypothesis[
     if (o.error) lines.push("```", o.error, "```", "");
     if (o.fixer) lines.push(`**Agent's summary:** ${o.fixer.summary}`, "");
     if (o.verdict?.changedFiles.length) lines.push(`**Changed:** ${o.verdict.changedFiles.map((f) => `\`${f}\``).join(", ")}`, "");
+    if (o.verdict?.scratchFiles.length) lines.push(`**Scratch tests the agent added (left out of the patch):** ${o.verdict.scratchFiles.map((f) => `\`${f}\``).join(", ")}`, "");
     if (o.verdict && !o.verdict.passed && o.verdict.testExit !== 0) lines.push("<details><summary>Test output</summary>", "", "```", o.verdict.testOutput, "```", "</details>", "");
   }
 

@@ -35,7 +35,8 @@ export function routedLlm(route: (req: LlmRequest) => Reply): Llm & { calls: Llm
   return {
     calls,
     async send(req) {
-      calls.push(structuredClone(req));
+      const { signal: _signal, ...rest } = req;
+      calls.push(structuredClone(rest));
       return route(req);
     },
   };
