@@ -12,8 +12,12 @@ export function runLocal(
   opts: { cwd?: string; input?: Uint8Array; timeoutSeconds?: number } = {},
 ): Promise<ExecResult> {
   return new Promise((resolve, reject) => {
+    // A box should look like a fresh machine: drop the node test runner's channel marker,
+    // which makes a nested `node --test` report to the parent instead of exiting non-zero.
+    const { NODE_TEST_CONTEXT: _drop, ...env } = process.env;
     const child = spawn(cmd, args, {
       cwd: opts.cwd,
+      env,
       timeout: opts.timeoutSeconds ? opts.timeoutSeconds * 1000 : undefined,
       stdio: ["pipe", "pipe", "pipe"],
     });

@@ -57,3 +57,9 @@ test("delete removes the box", async () => {
   await box.delete();
   await assert.rejects(box.readFile("/work/repo/a.txt"));
 });
+
+test("exec does not leak the outer test runner's NODE_TEST_CONTEXT", async () => {
+  const box = await (await newFactory()).create("b");
+  const r = await box.exec('echo "ctx=${NODE_TEST_CONTEXT:-none}"');
+  assert.equal(r.stdout, "ctx=none\n");
+});
