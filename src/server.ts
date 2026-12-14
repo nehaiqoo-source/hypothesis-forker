@@ -1,0 +1,248 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import type { AddressInfo } from "node:net";
+import type { BoxFactory } from "./box.ts";
+import type { Llm } from "./llm.ts";
+import { run, type Event } from "./orchestrate.ts";
+import { resolveRepo } from "./repo-source.ts";
+
+export interface ServerOptions {
+  port: number;
+  host?: string;
+  outDir: string;
+  uiDir: string;
+  makeFactory: () => BoxFactory;
+  makeLlm: (model: string) => Llm;
+  keys: { archil: boolean; anthropic: boolean };
+  demo: { repo: string; bug: string; test: string };
+  models?: { id: string; label: string }[];
+  /** Where GitHub repos are cloned (default: the OS temp folder). */
+  workDir?: string;
+}
+
+export type DoneEvent = {
+  type: "done";
+  status: "fixed" | "not_fixed" | "nothing_to_fix" | "stopped" | "error";
+  winner?: string;
+  patch?: string;
+  failingOutput?: string;
+  error?: string;
+};
+export type ServerEvent = Event | DoneEvent | { type: "start"; repo: string; bug: string; test: string; model: string; n: number };
+
+interface RunMeta {
+  id: string;
+  repo: string;
+  bug: string;
+  test: string;
+  model: string;
+  n: number;
+  status: DoneEvent["status"] | "running";
+  winner?: string;
+  events: ServerEvent[];
+}
+
+interface LiveRun {
+  meta: RunMeta;
+  listeners: Set<ServerResponse>;
+  abort: AbortController;
+}
+
+const DEFAULT_MODELS = [
+  { id: "claude-haiku-5-5", label: "Claude Haiku 5.5 (cheapest)" },
+  { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
+  { id: "claude-opus-5-5", label: "Claude Opus 5.5 (strongest)" },
+];
+const ID = /^[0-9TZ-]+$/;
+
+class HttpError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function sendJson(res: ServerResponse, status: number, body: unknown): void {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
+  res.end(JSON.stringify(body));
+}
+
+async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> {
+  if (!/^application\/json\b/.test(req.headers["content-type"] ?? "")) throw new HttpError(415, "send JSON (content-type: application/json)");
+  let raw = "";
+  for await (const chunk of req) {
+    raw += chunk;
+    if (raw.length > 100_000) throw new HttpError(413, "request too large");
+  }
+  try {
+    const v = JSON.parse(raw || "{}");
+    if (v && typeof v === "object" && !Array.isArray(v)) return v;
+  } catch {}
+  throw new HttpError(400, "body is not a JSON object");
+}
+
+const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+
+export async function startServer(opts: ServerOptions): Promise<{ url: string; close: () => Promise<void> }> {
+  await mkdir(opts.outDir, { recursive: true });
+  const runs = new Map<string, LiveRun>();
+  let active: string | undefined;
+  const models = opts.models ?? DEFAULT_MODELS;
+
+  const metaPath = (id: string) => join(opts.outDir, id, "run.json");
+  const saveMeta = async (m: RunMeta) => {
+    await mkdir(join(opts.outDir, m.id), { recursive: true });
+    await writeFile(metaPath(m.id), JSON.stringify(m));
+  };
+  const loadMeta = async (id: string): Promise<RunMeta | undefined> => {
+    if (!ID.test(id)) return undefined;
+    if (runs.has(id)) return runs.get(id)!.meta;
+    try {
+      return JSON.parse(await readFile(metaPath(id), "utf8"));
+    } catch {
+      return undefined;
+    }
+  };
+
+  function emit(live: LiveRun, e: ServerEvent): void {
+    live.meta.events.push(e);
+    for (const res of live.listeners) {
+      res.write(`data: ${JSON.stringify(e)}\n\n`);
+      if (e.type === "done") res.end();
+    }
+    if (e.type === "done") live.listeners.clear();
+  }
+
+  async function startRun(body: Record<string, unknown>): Promise<string> {
+    const repo = str(body.repo);
+    const bug = str(body.bug);
+    const test = str(body.test);
+    const setup = str(body.setup) || undefined;
+    const model = str(body.model) || models[0].id;
+    const n = body.n === undefined ? 4 : Number(body.n);
+    if (!repo) throw new HttpError(400, "repo is required: a local folder or a github.com URL");
+    if (!bug) throw new HttpError(400, "describe the bug");
+    if (!test) throw new HttpError(400, "the test command is required, e.g. npm test");
+    if (!Number.isInteger(n) || n < 1 || n > 4) throw new HttpError(400, "hypotheses must be 1 to 4 (the Archil free plan runs 5 sandboxes at once)");
+    if (!models.some((m) => m.id === model)) throw new HttpError(400, `unknown model ${model}`);
+    if (active) throw new HttpError(409, "a run is already going; stop it or wait for it to finish");
+
+    const source = await resolveRepo(repo, { workDir: opts.workDir ?? tmpdir() }).catch((e) => {
+      throw new HttpError(400, (e as Error).message);
+    });
+    if (active) {
+      await source.cleanup?.();
+      throw new HttpError(409, "a run is already going; stop it or wait for it to finish");
+    }
+
+    const id = new Date().toISOString().replace(/[:.]/g, "-");
+    const live: LiveRun = {
+      meta: { id, repo, bug, test, model, n, status: "running", events: [] },
+      listeners: new Set(),
+      abort: new AbortController(),
+    };
+    runs.set(id, live);
+    active = id;
+    emit(live, { type: "start", repo, bug, test, model, n });
+
+    void (async () => {
+      let done: DoneEvent;
+      try {
+        const res = await run(
+          opts.makeFactory(),
+          opts.makeLlm(model),
+          { repoDir: source.dir, bug, testCmd: test, setupCmd: setup, n, outDir: opts.outDir, firstWins: false, signal: live.abort.signal, stamp: id },
+          (e) => emit(live, e),
+        );
+        const patch = res.winner ? await readFile(join(res.outPath, "fix.patch"), "utf8").catch(() => undefined) : undefined;
+        done = { type: "done", status: live.abort.signal.aborted && !res.winner ? "stopped" : res.status, winner: res.winner, patch, failingOutput: res.failingOutput };
+      } catch (e) {
+        done = live.abort.signal.aborted ? { type: "done", status: "stopped" } : { type: "done", status: "error", error: String((e as Error).message ?? e) };
+      }
+      live.meta.status = done.status;
+      live.meta.winner = done.winner;
+      emit(live, done);
+      await saveMeta(live.meta).catch(() => {});
+      await source.cleanup?.().catch(() => {});
+      runs.delete(id);
+      if (active === id) active = undefined;
+    })();
+    return id;
+  }
+
+  async function listRuns() {
+    const dirs = (await readdir(opts.outDir).catch(() => [])).filter((d) => ID.test(d)).sort().reverse();
+    const out = [];
+    for (const id of dirs) {
+      const m = await loadMeta(id);
+      if (m) out.push({ id: m.id, repo: m.repo, bug: m.bug, model: m.model, status: m.status, winner: m.winner });
+    }
+    if (active && !dirs.includes(active)) {
+      const m = runs.get(active)!.meta;
+      out.unshift({ id: m.id, repo: m.repo, bug: m.bug, model: m.model, status: m.status, winner: m.winner });
+    }
+    return out;
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
+    const url = new URL(req.url ?? "/", "http://localhost");
+    const parts = url.pathname.split("/").filter(Boolean);
+
+    if (req.method === "GET" && (url.pathname === "/" || url.pathname === "/index.html")) {
+      res.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      res.end(await readFile(join(opts.uiDir, "index.html")));
+      return;
+    }
+    if (req.method === "GET" && url.pathname === "/api/config")
+      return sendJson(res, 200, { keys: opts.keys, demo: opts.demo, models, active: active ?? null });
+    if (url.pathname === "/api/runs") {
+      if (req.method === "GET") return sendJson(res, 200, await listRuns());
+      if (req.method === "POST") return sendJson(res, 201, { id: await startRun(await readJson(req)) });
+    }
+    if (parts[0] === "api" && parts[1] === "runs" && parts[2]) {
+      const id = parts[2];
+      if (req.method === "GET" && parts[3] === "events") {
+        const live = runs.get(id);
+        const meta = live?.meta ?? (await loadMeta(id));
+        if (!meta) return sendJson(res, 404, { error: "no such run" });
+        res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+        for (const e of meta.events) res.write(`data: ${JSON.stringify(e)}\n\n`);
+        if (live && meta.status === "running") {
+          live.listeners.add(res);
+          req.on("close", () => live.listeners.delete(res));
+        } else res.end();
+        return;
+      }
+      if (req.method === "POST" && parts[3] === "stop") {
+        await readJson(req);
+        const live = runs.get(id);
+        if (!live) return sendJson(res, 404, { error: "no running run with that id" });
+        live.abort.abort();
+        return sendJson(res, 202, { stopping: true });
+      }
+    }
+    sendJson(res, 404, { error: "not found" });
+  }
+
+  const server = createServer((req, res) => {
+    handle(req, res).catch((e) => {
+      const status = e instanceof HttpError ? e.status : 500;
+      if (!res.headersSent) sendJson(res, status, { error: String((e as Error).message ?? e) });
+      else res.end();
+    });
+  });
+  await new Promise<void>((ok) => server.listen(opts.port, opts.host ?? "127.0.0.1", ok));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://${opts.host ?? "127.0.0.1"}:${port}`,
+    close: async () => {
+      for (const live of runs.values()) live.abort.abort();
+      while (active) await new Promise((r) => setTimeout(r, 20));
+      server.closeAllConnections();
+      await new Promise<void>((ok) => server.close(() => ok()));
+    },
+  };
+}
