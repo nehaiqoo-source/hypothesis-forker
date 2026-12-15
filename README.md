@@ -13,7 +13,13 @@ fix that actually makes the tests pass and reports why the other theories failed
 ## For judges
 
 - **Watch without anything:** open the live app and click any run under *Past runs* to replay it step by step, with the agent narrating.
-- **Start your own race:** this needs the access code, which is not in this repo because every run spends real Archil and Claude credit. It is shared privately with the Archil team; anyone else can ask for it by DM to [@anki_anc](https://x.com/anki_anc) on X. The live app allows 20 runs a day.
+- **Start your own race:** type this access code in the *Access code* field:
+
+  ```
+  cobalt-violet-ember-445
+  ```
+
+  Every run spends real Archil and Claude credit, so the live app allows 10 runs a day (UTC) and uses Claude Haiku 5.5. If today's runs are used up, the page says so; try again the next day, or DM [@anki_anc](https://x.com/anki_anc) on X.
 - **Good first race:** click *Use the demo bug*, or try the real bug below: repo `github.com/nehaiqoo-source/cookie-bug-248`, test command `npx vitest run src/parse-set-cookie.spec.ts`. Each race takes under a minute.
 - **Or run it yourself** with your own Archil and Claude keys: see [Setup](#setup), then `npm start`.
 
