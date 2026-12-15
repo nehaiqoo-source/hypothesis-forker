@@ -9,6 +9,23 @@ fix that actually makes the tests pass and reports why the other theories failed
 
 **Try it live:** https://hypothesis-forker.vercel.app runs real races on Archil: the page is on Vercel and the runs happen on a VPS (https://207-180-232-37.sslip.io). Anyone can watch past runs; starting one needs an access code because each run uses real credit. If the VPS is down, the page plays a recorded run instead.
 
+### A real bug from a real library
+
+[jshttp/cookie](https://github.com/jshttp/cookie) is the cookie parser behind Express and much of the npm ecosystem. In November 2025 its maintainers fixed a bug where `parseSetCookie("key=value; HttpOnly=true; Secure=false")` dropped `httpOnly` and `secure`, so a cookie marked HttpOnly and Secure came back as a plain cookie ([#248](https://github.com/jshttp/cookie/pull/248)).
+
+[nehaiqoo-source/cookie-bug-248](https://github.com/nehaiqoo-source/cookie-bug-248) is the library exactly as it was before that fix, plus the maintainers' own regression test; the library code is untouched. Live run on Archil with Claude Haiku 5.5 (Dec 15, 2026), 46 s from start to patch:
+
+| | Hypothesis | Result |
+|---|---|---|
+| h1 | Boolean-attribute handling only runs for attributes without `=` | 🏆 fixed it; the maintainers' test passes |
+| h2 | The name/value split misclassifies `Name=value` attributes | ruled out, no change |
+| h3 | The fix must set the flag without parsing the value | also passes |
+| h4 | The tests run a stale build instead of `src/index.ts` | ruled out, no change |
+
+The winning patch makes `HttpOnly`, `Secure` and `Partitioned` count whatever value follows them, which is what the maintainers' fix ([`71798d7`](https://github.com/jshttp/cookie/commit/71798d72650df42288f74e5ab49b65ec44df74fe)) does; the agent got there without seeing that commit. Open it under Past runs on the live app to watch the race.
+
+### The bundled demo bug
+
 Real run on the bundled demo bug, with Claude Haiku 5.5 on Archil (Dec 14, 2026):
 
 | | Hypothesis | Result |
