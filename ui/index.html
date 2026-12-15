@@ -235,6 +235,9 @@
             <select name="model" id="model"></select>
           </label>
         </div>
+        <label id="codeField" hidden>Access code <small>Each run uses real Archil and Claude credit, so starting one needs a code. Anyone can watch the past runs below.</small>
+          <input name="accessCode" type="password" autocomplete="off" spellcheck="false">
+        </label>
         <p class="alert" id="formError" hidden></p>
         <div class="actions">
           <button class="btn" id="runBtn" type="submit">Start the race</button>
@@ -335,12 +338,28 @@ async function boot() {
     return;
   }
   const keys = $("#keys");
-  keys.append(el("span", "key " + (config.keys.archil ? "on" : "off"), config.keys.archil ? "Archil key found" : "Archil key missing"));
-  keys.append(el("span", "key " + (config.keys.anthropic ? "on" : ""), config.keys.anthropic ? "Claude key found" : "Claude key: using ant login, if any"));
+  if (config.access) {
+    const f = $("#form");
+    $("#codeField").hidden = false;
+    f.accessCode.required = true;
+    f.accessCode.value = sessionStorage.getItem("hf-code") || "";
+    f.repo.placeholder = "github.com/owner/repo";
+    keys.append(el("span", "key on", "Live on Archil"), el("span", "key", ""));
+    showRunsLeft();
+  } else {
+    keys.append(el("span", "key " + (config.keys.archil ? "on" : "off"), config.keys.archil ? "Archil key found" : "Archil key missing"));
+    keys.append(el("span", "key " + (config.keys.anthropic ? "on" : ""), config.keys.anthropic ? "Claude key found" : "Claude key: using ant login, if any"));
+  }
   for (const m of config.models) { const o = el("option", null, m.label); o.value = m.id; $("#model").append(o); }
   if (!config.keys.archil) showError("Add ARCHIL_API_KEY to the .env file in the project folder, then restart with npm start.");
   await loadHistory();
   if (config.active) watch(config.active);
+}
+
+function showRunsLeft() {
+  if (!config.access) return;
+  const left = Math.max(0, config.access.dailyRuns - config.access.usedToday);
+  $("#keys").lastChild.textContent = `${left} of ${config.access.dailyRuns} runs left today`;
 }
 
 function showError(msg) { const e = $("#formError"); e.textContent = msg; e.hidden = !msg; }
@@ -364,7 +383,10 @@ $("#form").onsubmit = async (ev) => {
   const f = ev.target;
   try {
     setRunning(true);
-    const { id } = await api("/api/runs", { repo: f.repo.value, bug: f.bug.value, test: f.test.value, n: Number(f.n.value), model: f.model.value });
+    const accessCode = config.access ? f.accessCode.value : undefined;
+    const { id } = await api("/api/runs", { repo: f.repo.value, bug: f.bug.value, test: f.test.value, n: Number(f.n.value), model: f.model.value, accessCode });
+    if (accessCode) sessionStorage.setItem("hf-code", accessCode);
+    if (config.access) { config.access.usedToday++; showRunsLeft(); }
     watch(id);
     loadHistory();
   } catch (e) { showError(e.message); setRunning(false); }
@@ -374,7 +396,7 @@ $("#stopBtn").onclick = async () => {
   if (!current) return;
   $("#stopBtn").disabled = true;
   $("#stopBtn").textContent = "Stopping…";
-  try { await api(`/api/runs/${current}/stop`, {}); } catch (e) { showError(e.message); }
+  try { await api(`/api/runs/${current}/stop`, { accessCode: $("#form").accessCode.value || undefined }); } catch (e) { showError(e.message); }
 };
 
 async function loadHistory() {

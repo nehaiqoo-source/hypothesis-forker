@@ -1,3 +1,4 @@
+import { createHash, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -6,7 +7,7 @@ import type { AddressInfo } from "node:net";
 import type { BoxFactory } from "./box.ts";
 import type { Llm } from "./llm.ts";
 import { run, type Event } from "./orchestrate.ts";
-import { resolveRepo } from "./repo-source.ts";
+import { parseGithubUrl, resolveRepo } from "./repo-source.ts";
 
 export interface ServerOptions {
   port: number;
@@ -20,6 +21,11 @@ export interface ServerOptions {
   models?: { id: string; label: string }[];
   /** Where GitHub repos are cloned (default: the OS temp folder). */
   workDir?: string;
+  /**
+   * Set when the app is on the internet (behind an HTTPS proxy): runs need the access code,
+   * only GitHub repos and the demo are accepted, and at most dailyRuns start per UTC day.
+   */
+  publicSite?: { host: string; accessCode: string; dailyRuns: number };
 }
 
 export type DoneEvent = {
@@ -86,12 +92,33 @@ async function readJson(req: IncomingMessage): Promise<Record<string, unknown>> 
 }
 
 const str = (v: unknown) => (typeof v === "string" ? v.trim() : "");
+const digest = (v: string) => createHash("sha256").update(v).digest();
+const today = () => new Date().toISOString().slice(0, 10);
 
 export async function startServer(opts: ServerOptions): Promise<{ url: string; close: () => Promise<void> }> {
   await mkdir(opts.outDir, { recursive: true });
   const runs = new Map<string, LiveRun>();
   let active: string | undefined;
   const models = opts.models ?? DEFAULT_MODELS;
+  const pub = opts.publicSite;
+  if (pub && pub.accessCode.length < 8) throw new Error("the access code must be at least 8 characters");
+  const codeDigest = pub ? digest(pub.accessCode) : undefined;
+  const checkCode = async (body: Record<string, unknown>) => {
+    if (!codeDigest) return;
+    if (timingSafeEqual(digest(str(body.accessCode)), codeDigest)) return;
+    await new Promise((r) => setTimeout(r, 500)); // slows down guessing
+    throw new HttpError(401, "wrong or missing access code");
+  };
+  let day = today();
+  let usedToday = 0;
+  if (pub) usedToday = (await readdir(opts.outDir).catch(() => [])).filter((d) => ID.test(d) && d.startsWith(day)).length;
+  const countToday = () => {
+    if (today() !== day) {
+      day = today();
+      usedToday = 0;
+    }
+    return usedToday;
+  };
 
   const metaPath = (id: string) => join(opts.outDir, id, "run.json");
   const saveMeta = async (m: RunMeta) => {
@@ -130,6 +157,10 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; c
     if (!test) throw new HttpError(400, "the test command is required, e.g. npm test");
     if (!Number.isInteger(n) || n < 1 || n > 4) throw new HttpError(400, "hypotheses must be 1 to 4 (the Archil free plan runs 5 sandboxes at once)");
     if (!models.some((m) => m.id === model)) throw new HttpError(400, `unknown model ${model}`);
+    if (pub) {
+      if (repo !== opts.demo.repo && !parseGithubUrl(repo)) throw new HttpError(400, "this server only takes public GitHub repos (github.com/owner/repo) or the demo bug");
+      if (countToday() >= pub.dailyRuns) throw new HttpError(429, `today's limit of ${pub.dailyRuns} runs is used up; try again tomorrow (UTC)`);
+    }
     if (active) throw new HttpError(409, "a run is already going; stop it or wait for it to finish");
 
     const source = await resolveRepo(repo, { workDir: opts.workDir ?? tmpdir() }).catch((e) => {
@@ -149,6 +180,10 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; c
     };
     runs.set(id, live);
     active = id;
+    if (pub) {
+      countToday();
+      usedToday++;
+    }
     emit(live, { type: "start", repo, bug, test, model, n });
 
     void (async () => {
@@ -191,11 +226,12 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; c
   }
 
   let allowedHosts: string[] = [];
+  let allowedOrigins: string[] = [];
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     // Only answer to our own address: a website that rebinds its domain to 127.0.0.1 gets nothing.
     if (!allowedHosts.includes(req.headers.host ?? "")) return sendJson(res, 403, { error: "unexpected Host header" });
     const origin = req.headers.origin;
-    if (req.method !== "GET" && origin !== undefined && !allowedHosts.some((h) => origin === `http://${h}`))
+    if (req.method !== "GET" && origin !== undefined && !allowedOrigins.includes(origin))
       return sendJson(res, 403, { error: "cross-origin request refused" });
     const url = new URL(req.url ?? "/", "http://localhost");
     const parts = url.pathname.split("/").filter(Boolean);
@@ -206,10 +242,20 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; c
       return;
     }
     if (req.method === "GET" && url.pathname === "/api/config")
-      return sendJson(res, 200, { keys: opts.keys, demo: opts.demo, models, active: active ?? null });
+      return sendJson(res, 200, {
+        keys: opts.keys,
+        demo: opts.demo,
+        models,
+        active: active ?? null,
+        ...(pub && { access: { codeRequired: true, dailyRuns: pub.dailyRuns, usedToday: countToday() } }),
+      });
     if (url.pathname === "/api/runs") {
       if (req.method === "GET") return sendJson(res, 200, await listRuns());
-      if (req.method === "POST") return sendJson(res, 201, { id: await startRun(await readJson(req)) });
+      if (req.method === "POST") {
+        const body = await readJson(req);
+        await checkCode(body);
+        return sendJson(res, 201, { id: await startRun(body) });
+      }
     }
     if (parts[0] === "api" && parts[1] === "runs" && parts[2]) {
       const id = parts[2];
@@ -226,7 +272,7 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; c
         return;
       }
       if (req.method === "POST" && parts[3] === "stop") {
-        await readJson(req);
+        await checkCode(await readJson(req));
         const live = runs.get(id);
         if (!live) return sendJson(res, 404, { error: "no running run with that id" });
         live.abort.abort();
@@ -246,6 +292,11 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; c
   await new Promise<void>((ok) => server.listen(opts.port, opts.host ?? "127.0.0.1", ok));
   const { port } = server.address() as AddressInfo;
   allowedHosts = [`127.0.0.1:${port}`, `localhost:${port}`];
+  allowedOrigins = allowedHosts.map((h) => `http://${h}`);
+  if (pub) {
+    allowedHosts.push(pub.host);
+    allowedOrigins.push(`https://${pub.host}`);
+  }
   return {
     url: `http://${opts.host ?? "127.0.0.1"}:${port}`,
     close: async () => {

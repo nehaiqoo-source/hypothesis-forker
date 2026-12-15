@@ -157,3 +157,98 @@ test("refuses requests for another host name, so a rebinding website cannot driv
     await s.close();
   }
 });
+
+// ---- public mode: the app on a VPS behind HTTPS ----
+import { request as httpRequest } from "node:http";
+
+const CODE = "judges-only-7f3k";
+const publicServer = async (repo: string, dailyRuns = 5) =>
+  server({ publicSite: { host: "forker.example", accessCode: CODE, dailyRuns }, demo: { repo, bug: "demo bug", test: "npm test" } });
+
+/** A raw request, so the test can set the Host and Origin headers that fetch() refuses to. */
+function raw(url: string, method: string, headers: Record<string, string>, body?: unknown): Promise<{ status: number; json: any }> {
+  return new Promise((ok, fail) => {
+    const req = httpRequest(url, { method, headers }, (res) => {
+      let text = "";
+      res.on("data", (c) => (text += c));
+      res.on("end", () => ok({ status: res.statusCode ?? 0, json: text ? JSON.parse(text) : undefined }));
+    });
+    req.on("error", fail);
+    req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+}
+
+test("public mode: starting a run needs the access code", async () => {
+  const repo = await fixtureRepo();
+  const s = await publicServer(repo);
+  try {
+    assert.equal((await post(s.url + "/api/runs", runBody(repo))).status, 401);
+    assert.equal((await post(s.url + "/api/runs", { ...runBody(repo), accessCode: "wrong" })).status, 401);
+    const ok = await post(s.url + "/api/runs", { ...runBody(repo), accessCode: CODE });
+    assert.equal(ok.status, 201);
+    await readEvents(`${s.url}/api/runs/${(await ok.json()).id}/events`);
+  } finally {
+    await s.close();
+  }
+});
+
+test("public mode: only GitHub repos and the demo, never a folder on the server", async () => {
+  const demo = await fixtureRepo();
+  const s = await publicServer(demo);
+  try {
+    const res = await post(s.url + "/api/runs", { ...runBody("/etc"), accessCode: CODE });
+    assert.equal(res.status, 400);
+    assert.match((await res.json()).error, /GitHub/);
+    const other = await fixtureRepo();
+    assert.equal((await post(s.url + "/api/runs", { ...runBody(other), accessCode: CODE })).status, 400);
+  } finally {
+    await s.close();
+  }
+});
+
+test("public mode: stops at the daily run limit", async () => {
+  const repo = await fixtureRepo();
+  const s = await publicServer(repo, 1);
+  try {
+    const first = await post(s.url + "/api/runs", { ...runBody(repo), accessCode: CODE });
+    assert.equal(first.status, 201);
+    await readEvents(`${s.url}/api/runs/${(await first.json()).id}/events`);
+    const second = await post(s.url + "/api/runs", { ...runBody(repo), accessCode: CODE });
+    assert.equal(second.status, 429);
+    const cfg = await (await fetch(s.url + "/api/config")).json();
+    assert.deepEqual(cfg.access, { codeRequired: true, dailyRuns: 1, usedToday: 1 });
+    assert.ok(!JSON.stringify(cfg).includes(CODE), "config never shows the code");
+  } finally {
+    await s.close();
+  }
+});
+
+test("public mode: answers its public host over HTTPS origin, refuses other origins", async () => {
+  const repo = await fixtureRepo();
+  const s = await publicServer(repo);
+  try {
+    const host = { host: "forker.example" };
+    assert.equal((await raw(s.url + "/api/config", "GET", host)).status, 200);
+    assert.equal((await raw(s.url + "/api/config", "GET", { host: "evil.example" })).status, 403);
+    const json = { ...host, "content-type": "application/json" };
+    const evil = await raw(s.url + "/api/runs", "POST", { ...json, origin: "https://evil.example" }, { ...runBody(repo), accessCode: CODE });
+    assert.equal(evil.status, 403);
+    const good = await raw(s.url + "/api/runs", "POST", { ...json, origin: "https://forker.example" }, { ...runBody(repo), accessCode: CODE });
+    assert.equal(good.status, 201);
+    await readEvents(`${s.url}/api/runs/${good.json.id}/events`);
+  } finally {
+    await s.close();
+  }
+});
+
+test("public mode: stopping a run needs the access code too", async () => {
+  const repo = await fixtureRepo();
+  const s = await publicServer(repo);
+  try {
+    const { id } = await (await post(s.url + "/api/runs", { ...runBody(repo), accessCode: CODE })).json();
+    assert.equal((await post(`${s.url}/api/runs/${id}/stop`, {})).status, 401);
+    await readEvents(`${s.url}/api/runs/${id}/events`);
+  } finally {
+    await s.close();
+  }
+});

@@ -15,6 +15,15 @@ const rehearsal = process.env.HF_REHEARSAL === "1";
 const archilKey = process.env.ARCHIL_API_KEY;
 const port = Number(process.env.PORT ?? 4173);
 
+/** HF_PUBLIC_HOST turns on public mode (for a server behind HTTPS): HF_ACCESS_CODE is then required. */
+function publicSite() {
+  const host = process.env.HF_PUBLIC_HOST;
+  if (!host) return undefined;
+  const accessCode = process.env.HF_ACCESS_CODE ?? "";
+  if (accessCode.length < 8) throw new Error("HF_PUBLIC_HOST is set, so HF_ACCESS_CODE (8+ characters) is required");
+  return { host, accessCode, dailyRuns: Number(process.env.HF_DAILY_RUNS ?? 20) };
+}
+
 const makeLlm = rehearsal ? (await import("../scripts/rehearsal-llm.ts")).rehearsalLlm : (model: string) => anthropicLlm(model);
 
 const s = await startServer({
@@ -29,6 +38,7 @@ const s = await startServer({
   makeLlm,
   keys: { archil: rehearsal || !!archilKey, anthropic: rehearsal || !!process.env.ANTHROPIC_API_KEY },
   demo: { repo: "demo/buggy-cart", bug: "Order total is off when a coupon and a percentage discount are used together", test: "npm test" },
+  publicSite: publicSite(),
 });
 
 console.log(`Hypothesis Forker is running at ${s.url}${rehearsal ? "  (rehearsal: local folders, scripted model, no cost)" : ""}`);
