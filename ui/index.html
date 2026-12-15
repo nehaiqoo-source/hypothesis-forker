@@ -104,6 +104,28 @@
   .steps li.now { color: var(--ink); font-weight: 600; }
   .steps li.now::after { border-color: var(--l2); background: var(--l2); box-shadow: 0 0 0 4px #4f5bd533; }
   .phase-text { font-size: 14px; margin: -12px 0 20px; color: var(--ink-soft); }
+  .agent { display: flex; gap: 14px; align-items: center; margin: -6px 0 22px; padding: 12px 16px; border: 1px solid var(--rule); border-radius: 12px; background: #f7f9fb; }
+  .agent-face { position: relative; width: 44px; height: 44px; flex: none; }
+  .agent-face svg { width: 44px; height: 44px; position: relative; z-index: 1; }
+  .agent-head { fill: var(--ink); }
+  .agent-eye { fill: #fff; transform-origin: center; transform-box: fill-box; animation: blink 4.2s infinite; }
+  .agent-mouth { fill: none; stroke: #fff; stroke-width: 2.2; stroke-linecap: round; }
+  .agent[data-mood="work"] .agent-face::before, .agent[data-mood="work"] .agent-face::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 2px solid var(--l1); animation: ping 1.8s ease-out infinite; }
+  .agent[data-mood="work"] .agent-face::after { animation-delay: .9s; border-color: var(--l2); }
+  .agent[data-mood="talk"] .agent-mouth { animation: talk .28s ease-in-out infinite alternate; transform-origin: center; transform-box: fill-box; }
+  .agent[data-mood="happy"] .agent-head { fill: var(--win); }
+  .agent[data-mood="sad"] .agent-head { fill: var(--bad); }
+  .agent[data-mood="sad"] .agent-mouth { transform: rotate(180deg) translateY(-3px); transform-origin: center; transform-box: fill-box; }
+  .agent-name { font-size: 12px; font-weight: 600; color: var(--ink-soft); }
+  .agent-name span { font-weight: 500; margin-left: 6px; padding: 1px 8px; border-radius: 99px; background: var(--paper); }
+  .agent-say { margin: 2px 0 0; font-size: 15px; color: var(--ink); min-height: 1.4em; }
+  .agent-say::after { content: "▍"; margin-left: 2px; color: var(--l1); animation: caret 1s steps(1) infinite; }
+  .agent[data-mood="happy"] .agent-say::after, .agent[data-mood="sad"] .agent-say::after { content: ""; }
+  @keyframes ping { from { transform: scale(1); opacity: .7; } to { transform: scale(1.6); opacity: 0; } }
+  @keyframes blink { 0%, 92%, 100% { transform: scaleY(1); } 95% { transform: scaleY(.1); } }
+  @keyframes talk { from { transform: scaleY(1); } to { transform: scaleY(-.6); } }
+  @keyframes caret { 50% { opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) { .agent-face::before, .agent-face::after, .agent-eye, .agent-mouth, .agent-say::after { animation: none !important; } }
 
   /* Fork diagram: the base on the left, one branch per hypothesis */
   .fork { display: grid; grid-template-columns: 74px minmax(0, 1fr); }
@@ -286,7 +308,16 @@
     <li data-k="race">Race</li>
     <li data-k="cleanup">Clean up</li>
   </ol>
-  <p class="phase-text" data-phase></p>
+  <div class="agent" data-agent data-mood="work">
+    <div class="agent-face" aria-hidden="true">
+      <svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="17" class="agent-head"/><circle cx="14" cy="18" r="2.6" class="agent-eye"/><circle cx="26" cy="18" r="2.6" class="agent-eye"/><path d="M13 26 Q20 30 27 26" class="agent-mouth"/></svg>
+    </div>
+    <div class="agent-body">
+      <div class="agent-name">Forker agent <span data-mood-label>working</span></div>
+      <p class="agent-say" data-say aria-live="polite"></p>
+    </div>
+  </div>
+  <p class="phase-text" data-phase hidden></p>
   <div class="fork" data-fork hidden>
     <div class="trunk"><span class="basechip">Prepared base</span><svg data-svg></svg></div>
     <div class="lanes" data-lanes></div>
@@ -479,22 +510,52 @@ function watch(id) {
     handle(e);
     if (e.type === "done") { finished = true; source.close(); clearInterval(timer); setRunning(false); $("#stopBtn").textContent = "Stop"; $("#stopBtn").disabled = false; loadHistory(); }
   };
-  source.onerror = () => { if (!finished) { source.close(); $("[data-phase]").textContent = "Lost the connection to the server. Reload the page to reconnect."; } };
+  source.onerror = () => { if (!finished) { source.close(); $("[data-phase]").textContent = "Lost the connection to the server. Reload the page to reconnect."; say("I lost the connection to the server. Reload the page to reconnect.", "sad"); } };
   timer = setInterval(() => {
     const s = Math.floor((Date.now() - t0) / 1000);
     $("[data-clock]").textContent = fmtClock(s * 1000);
   }, 1000);
 }
 
+const MOOD_LABEL = { work: "working", talk: "working", happy: "done", sad: "stopped" };
+let sayTimer = null;
+/** The agent's line: typed out, with its face set to a mood (work, happy, sad). */
+function say(text, mood = "work") {
+  const box = $("[data-agent]"), out = $("[data-say]");
+  if (!box || !out) return;
+  clearInterval(sayTimer);
+  box.dataset.mood = mood === "work" ? "talk" : mood;
+  $("[data-mood-label]").textContent = MOOD_LABEL[mood];
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) { out.textContent = text; box.dataset.mood = mood; return; }
+  let i = 0; out.textContent = "";
+  sayTimer = setInterval(() => {
+    out.textContent = text.slice(0, ++i);
+    if (i >= text.length) { clearInterval(sayTimer); box.dataset.mood = mood; }
+  }, 18);
+}
+const LINES = {
+  create: () => "Spinning up a fresh Archil sandbox for this repo.",
+  install: () => "Copying the code in and installing its dependencies.",
+  test: () => "Running the test first, to see the failure for myself.",
+  hypothesize: () => "Reading the code and forming theories about the bug.",
+  fork: (n) => `Forking the sandbox ${n} ways: one copy per theory.`,
+  race: (n) => `Testing all ${n} theories at the same time.`,
+  cleanup: () => "Cleaning up the sandboxes.",
+};
+let theoryCount = 0;
+
 function handle(e) {
   switch (e.type) {
     case "start":
       $("[data-bug]").textContent = e.bug;
       $("[data-repo]").textContent = `${e.repo}   |   ${e.test}   |   ${e.model}`;
+      theoryCount = e.n || 0;
+      say("On it. Let me look at this bug.");
       setRunning(true);
       break;
     case "phase": {
-      if (e.key === "warning") { $("[data-phase]").textContent = e.text; break; }
+      if (e.key === "warning") { $("[data-phase]").textContent = e.text; say(e.text); break; }
+      if (LINES[e.key]) say(LINES[e.key](theoryCount));
       const i = ORDER.indexOf(e.key);
       document.querySelectorAll("[data-steps] li").forEach((li, j) => { li.className = j < i ? "done" : j === i ? "now" : ""; });
       $("[data-phase]").textContent = e.text;
@@ -502,6 +563,8 @@ function handle(e) {
       break;
     }
     case "hypotheses":
+      theoryCount = e.list.length;
+      say(`I have ${e.list.length} theories. Each one gets its own copy of the sandbox.`);
       buildLanes(e.list);
       break;
     case "h":
@@ -513,6 +576,9 @@ function handle(e) {
       lane.chip.className = "chip " + tone;
       lane.chip.textContent = `${label}, ${e.steps ?? "?"} steps, ${(e.ms / 1000).toFixed(0)}s`;
       lane.root.classList.toggle("winner", e.kind === "winner");
+      if (e.kind === "winner") say(`${e.id} fixed it: the tests pass in its sandbox.`);
+      else if (e.kind === "pass") say(`${e.id} passes the tests too.`);
+      else say(`${e.id} is ruled out.`);
       lane.root.classList.toggle("out", e.kind !== "winner" && e.kind !== "pass");
       drawBranches();
       break;
@@ -520,6 +586,12 @@ function handle(e) {
     case "done":
       document.querySelectorAll("[data-steps] li").forEach((li) => { li.className = "done"; });
       $("[data-phase]").textContent = "";
+      ({
+        fixed: () => say(`Done. ${e.winner} fixed the bug, and the patch is below.`, "happy"),
+        not_fixed: () => say("None of my theories fixed it. Here is what each one found.", "sad"),
+        nothing_to_fix: () => say("The tests already pass, so there is nothing to fix.", "happy"),
+        stopped: () => say("Stopped. Nothing was changed in your repo.", "sad"),
+      }[e.status] || (() => say(`Something went wrong: ${e.error || "unknown error"}`, "sad")))();
       for (const l of Object.values(lanes)) if (l.chip.classList.contains("working") || l.chip.classList.contains("waiting")) { l.chip.className = "chip"; l.chip.textContent = "Did not finish"; }
       result(e);
       break;
