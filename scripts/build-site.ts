@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const root = new URL("../", import.meta.url);
 const repoUrl = process.env.HF_REPO_URL ?? "https://github.com/nehaiqoo-source/hypothesis-forker";
+const liveUrl = process.env.HF_LIVE_URL ?? "https://207-180-232-37.sslip.io";
 
 const files = (await readdir(new URL("recordings/", root))).filter((f) => f.endsWith(".json")).sort().reverse();
 const runs = [];
@@ -15,7 +16,7 @@ for (const f of files) {
 if (!runs.length) throw new Error("no recordings/*.json to bake into the site");
 
 const page = await readFile(new URL("ui/index.html", root), "utf8");
-const data = JSON.stringify({ repoUrl, runs }).replace(/</g, "\\u003c");
+const data = JSON.stringify({ repoUrl, liveUrl, runs }).replace(/</g, "\\u003c");
 const marker = "<script>\nconst $ =";
 if (!page.includes(marker)) throw new Error("could not find the page script to inject before");
 const out = page.replace(marker, `<script>window.HF_STATIC = ${data};</script>\n${marker}`);
