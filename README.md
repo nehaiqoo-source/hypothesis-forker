@@ -7,13 +7,25 @@ tries them all at once. It forms several competing theories about the root cause
 copy-on-write fork of a fully set-up sandbox, and lets a Claude agent try a fix in each fork. It keeps the
 fix that actually makes the tests pass and reports why the other theories failed.
 
-**Try it live:** https://hypothesis-forker.vercel.app runs real races on Archil: the page is on Vercel and the runs happen on a VPS (https://207-180-232-37.sslip.io). Anyone can watch past runs; starting one needs an access code because each run uses real credit. If the VPS is down, the page plays a recorded run instead.
+**Video (71 s):** https://youtu.be/Ly7FU6cjb7w, a live race on a real bug from the `cookie` library.
+**Live app:** https://hypothesis-forker.vercel.app
+
+## For judges
+
+- **Watch without anything:** open the live app and click any run under *Past runs* to replay it step by step, with the agent narrating.
+- **Start your own race:** this needs the access code, which is not in this repo because every run spends real Archil and Claude credit. It is shared privately with the Archil team; anyone else can ask for it by DM to [@anki_anc](https://x.com/anki_anc) on X. The live app allows 20 runs a day.
+- **Good first race:** click *Use the demo bug*, or try the real bug below: repo `github.com/nehaiqoo-source/cookie-bug-248`, test command `npx vitest run src/parse-set-cookie.spec.ts`. Each race takes under a minute.
+- **Or run it yourself** with your own Archil and Claude keys: see [Setup](#setup), then `npm start`.
+
+The page is on Vercel and the races run on a VPS (https://207-180-232-37.sslip.io) that drives the Archil sandboxes. If the VPS is down, the page plays a recorded run instead.
+
+## What it did on real code
 
 ### A real bug from a real library
 
 [jshttp/cookie](https://github.com/jshttp/cookie) is the cookie parser behind Express and much of the npm ecosystem. In November 2025 its maintainers fixed a bug where `parseSetCookie("key=value; HttpOnly=true; Secure=false")` dropped `httpOnly` and `secure`, so a cookie marked HttpOnly and Secure came back as a plain cookie ([#248](https://github.com/jshttp/cookie/pull/248)).
 
-[nehaiqoo-source/cookie-bug-248](https://github.com/nehaiqoo-source/cookie-bug-248) is the library exactly as it was before that fix, plus the maintainers' own regression test; the library code is untouched. Live run on Archil with Claude Haiku 5.5 (Dec 15, 2026), 46 s from start to patch:
+[nehaiqoo-source/cookie-bug-248](https://github.com/nehaiqoo-source/cookie-bug-248) is the library exactly as it was before that fix, plus the maintainers' own regression test; the library code is untouched. First live run on Archil with Claude Haiku 5.5 (Dec 15, 2026), 46 s from start to patch:
 
 | | Hypothesis | Result |
 |---|---|---|
@@ -22,7 +34,7 @@ fix that actually makes the tests pass and reports why the other theories failed
 | h3 | The fix must set the flag without parsing the value | also passes |
 | h4 | The tests run a stale build instead of `src/index.ts` | ruled out, no change |
 
-The winning patch makes `HttpOnly`, `Secure` and `Partitioned` count whatever value follows them, which is what the maintainers' fix ([`71798d7`](https://github.com/jshttp/cookie/commit/71798d72650df42288f74e5ab49b65ec44df74fe)) does; the agent got there without seeing that commit. Open it under Past runs on the live app to watch the race.
+The winning patch makes `HttpOnly`, `Secure` and `Partitioned` count whatever value follows them, which is what the maintainers' fix ([`71798d7`](https://github.com/jshttp/cookie/commit/71798d72650df42288f74e5ab49b65ec44df74fe)) does; the agent got there without seeing that commit. In the second run, the one in the video, the theories came out differently and h2 won with a patch written another way but with the same behavior. Both runs are under Past runs on the live app.
 
 ### The bundled demo bug
 
@@ -44,14 +56,14 @@ three lines of `src/cart.js`.
 npm start        # opens http://127.0.0.1:4173
 ```
 
-Fill in a repo (a local folder or a `github.com/owner/repo` URL), what is wrong, and the test command, then
-**Start the race**. The page shows each step live: the base sandbox being prepared, one lane per hypothesis
+Fill in a repo (a local folder or a `github.com/owner/repo` URL; the live app takes GitHub URLs only), what is wrong, and the test command, then
+**Start the race**. The page shows each step live, with the agent saying what it is doing: the base sandbox being prepared, one lane per hypothesis
 branching off it, every file each agent reads or edits and every command it runs, then a verdict per lane.
 The winning patch is shown as a diff you can copy or download. Past runs stay in the list and replay.
 
 - `npm run rehearsal` runs the same page on local folders with a scripted model: free, for trying the UI.
-- The server listens on 127.0.0.1 only and refuses other host names and cross-site requests.
-- `npm run build:site` builds `site/`, the hosted replay page, from `recordings/*.json`.
+- The server listens on 127.0.0.1 only and refuses other host names and cross-site requests (public mode adds its own host name and the sites you allow; see [Running it on a server](#running-it-on-a-server)).
+- `npm run build:site` builds `site/`, the page deployed to Vercel: it talks to the live server and, if that is down, replays the runs in `recordings/*.json`.
 
 ## How it uses Archil
 
@@ -133,8 +145,6 @@ npm run typecheck
 npm run smoke:archil # live check of the Archil box against your account (needs ARCHIL_API_KEY)
 ```
 
-Built for the Archil Holiday Hackathon.
-
 ## Running it on a server
 
 Set these in `.env` next to the keys, then run `npm start` behind an HTTPS proxy (the live app uses Caddy and a systemd service):
@@ -147,3 +157,7 @@ Set these in `.env` next to the keys, then run `npm start` behind an HTTPS proxy
 | `HF_CORS_ORIGINS` | Comma-separated sites whose pages may call this server, e.g. `https://hypothesis-forker.vercel.app`. |
 
 In public mode the app only takes public GitHub repos and the demo bug, never a folder on the server. It still listens on 127.0.0.1 only; the proxy is what faces the internet.
+
+---
+
+Built for the [Archil Holiday Hackathon](https://archil.com/holiday-hackathon). MIT license.
