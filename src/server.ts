@@ -68,6 +68,14 @@ const DEFAULT_MODELS = [
   { id: "claude-sonnet-5-5", label: "Claude Sonnet 5.5" },
   { id: "claude-opus-5-5", label: "Claude Opus 5.5 (strongest)" },
 ];
+/** The models to offer: all of them, or only the comma-separated ids given (e.g. from HF_MODELS). */
+export function pickModels(list: string | undefined): { id: string; label: string }[] {
+  const ids = (list ?? "").split(",").map((x) => x.trim()).filter(Boolean);
+  if (!ids.length) return DEFAULT_MODELS;
+  const picked = DEFAULT_MODELS.filter((m) => ids.includes(m.id));
+  if (!picked.length) throw new Error(`no known model in "${list}"; use one of ${DEFAULT_MODELS.map((m) => m.id).join(", ")}`);
+  return picked;
+}
 const ID = /^[0-9TZ-]+$/;
 
 class HttpError extends Error {

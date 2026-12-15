@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { archilFactory } from "./archil-box.ts";
 import { anthropicLlm } from "./llm.ts";
 import { localFactory } from "./local-box.ts";
-import { startServer } from "./server.ts";
+import { pickModels, startServer } from "./server.ts";
 
 const rehearsal = process.env.HF_REHEARSAL === "1";
 const archilKey = process.env.ARCHIL_API_KEY;
@@ -40,6 +40,7 @@ const s = await startServer({
   keys: { archil: rehearsal || !!archilKey, anthropic: rehearsal || !!process.env.ANTHROPIC_API_KEY },
   demo: { repo: "demo/buggy-cart", bug: "Order total is off when a coupon and a percentage discount are used together", test: "npm test" },
   publicSite: publicSite(),
+  models: pickModels(process.env.HF_MODELS),
 });
 
 console.log(`Hypothesis Forker is running at ${s.url}${rehearsal ? "  (rehearsal: local folders, scripted model, no cost)" : ""}`);

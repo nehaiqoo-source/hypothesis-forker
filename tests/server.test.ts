@@ -308,3 +308,13 @@ test("cross-site: the site can read config and start a run; other sites cannot",
     await s.close();
   }
 });
+
+import { pickModels } from "../src/server.ts";
+
+test("pickModels: a list from the environment narrows the models offered", () => {
+  assert.deepEqual(pickModels("claude-haiku-5-5").map((m) => m.id), ["claude-haiku-5-5"]);
+  assert.equal(pickModels(undefined).length, 3);
+  assert.equal(pickModels("").length, 3);
+  assert.deepEqual(pickModels(" claude-haiku-5-5 , claude-sonnet-5-5 ").map((m) => m.id), ["claude-haiku-5-5", "claude-sonnet-5-5"]);
+  assert.throws(() => pickModels("gpt-9"), /no known model/);
+});

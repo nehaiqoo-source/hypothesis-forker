@@ -154,6 +154,7 @@ Set these in `.env` next to the keys, then run `npm start` behind an HTTPS proxy
 | `HF_PUBLIC_HOST` | The public hostname, e.g. `forker.example.com`. Turns on public mode. |
 | `HF_ACCESS_CODE` | Required in public mode (8+ characters): starting or stopping a run asks for it. |
 | `HF_DAILY_RUNS` | Most runs that can start per UTC day (default 20). |
+| `HF_MODELS` | Comma-separated model ids to offer, e.g. `claude-haiku-5-5` (default: all three). |
 | `HF_CORS_ORIGINS` | Comma-separated sites whose pages may call this server, e.g. `https://hypothesis-forker.vercel.app`. |
 
 In public mode the app only takes public GitHub repos and the demo bug, never a folder on the server. It still listens on 127.0.0.1 only; the proxy is what faces the internet.
