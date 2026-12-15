@@ -7,9 +7,7 @@ tries them all at once. It forms several competing theories about the root cause
 copy-on-write fork of a fully set-up sandbox, and lets a Claude agent try a fix in each fork. It keeps the
 fix that actually makes the tests pass and reports why the other theories failed.
 
-**Watch a recorded run:** https://hypothesis-forker.vercel.app (a replay of a real run: Claude Haiku 5.5 on Archil, no keys needed)
-
-**Try it live:** https://207-180-232-37.sslip.io (real races on Archil; anyone can watch past runs, starting one needs an access code because each run uses real credit)
+**Try it live:** https://hypothesis-forker.vercel.app runs real races on Archil: the page is on Vercel and the runs happen on a VPS (https://207-180-232-37.sslip.io). Anyone can watch past runs; starting one needs an access code because each run uses real credit. If the VPS is down, the page plays a recorded run instead.
 
 Real run on the bundled demo bug, with Claude Haiku 5.5 on Archil (Dec 14, 2026):
 
@@ -129,5 +127,6 @@ Set these in `.env` next to the keys, then run `npm start` behind an HTTPS proxy
 | `HF_PUBLIC_HOST` | The public hostname, e.g. `forker.example.com`. Turns on public mode. |
 | `HF_ACCESS_CODE` | Required in public mode (8+ characters): starting or stopping a run asks for it. |
 | `HF_DAILY_RUNS` | Most runs that can start per UTC day (default 20). |
+| `HF_CORS_ORIGINS` | Comma-separated sites whose pages may call this server, e.g. `https://hypothesis-forker.vercel.app`. |
 
 In public mode the app only takes public GitHub repos and the demo bug, never a folder on the server. It still listens on 127.0.0.1 only; the proxy is what faces the internet.

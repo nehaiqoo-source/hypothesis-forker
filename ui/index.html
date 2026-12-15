@@ -67,7 +67,6 @@
   .btn { border: 1px solid var(--ink); background: var(--ink); color: #fff; border-radius: 6px; padding: 9px 16px; font-weight: 600; cursor: pointer; }
   .btn:disabled { opacity: .45; cursor: not-allowed; }
   .btn.ghost { background: transparent; color: var(--ink); border-color: var(--rule); }
-  #liveLink { display: block; width: max-content; margin-top: 10px; text-decoration: none; }
   .btn.stop { background: var(--bad); border-color: var(--bad); }
   .note { font-size: 13px; color: var(--ink-soft); margin: 0; }
   .alert { background: var(--bad-bg); color: var(--bad); border-radius: 6px; padding: 10px 12px; font-size: 13px; margin: 0; }
@@ -213,7 +212,7 @@
       <h2>You are watching a recorded run</h2>
       <p>This page replays a real run of the demo bug: Claude Haiku 5.5 wrote the hypotheses and the fixes, and every one ran in its own Archil sandbox. Nothing runs on this page, so it needs no keys. The steps, conclusions and patch are exactly what the agents produced; the time between steps is approximate.</p>
       <button class="btn" id="replayBtn" type="button">Replay the demo run</button>
-      <p id="liveNote" hidden>To race on a real repo, open the live app: it runs on Archil now, and starting a run needs an access code. <a class="btn ghost" id="liveLink" href="#">Open the live app</a></p>
+      <p class="alert" id="liveNote" hidden>The live server is not answering right now, so this page shows a recorded run. Try again in a few minutes.</p>
       <p>Or run the app on your own computer with your Archil and Claude keys:</p>
       <pre id="setupCmds"></pre>
       <p><a id="repoLink" href="#">Source code and setup on GitHub</a></p>
@@ -307,7 +306,19 @@ const VERDICT = {
 };
 
 let config = null, source = null, timer = null, current = null, lanes = {}, replayToken = 0, grown = false;
-const STATIC = window.HF_STATIC || null;
+let STATIC = window.HF_STATIC || null;
+let API = ""; // "" = same server; on the hosted page, the live server's address once it answers
+let liveDown = false;
+
+/** On the hosted page: use the live server when it answers, otherwise fall back to the recorded run. */
+async function connectLive() {
+  if (!STATIC || !STATIC.apiUrl) return;
+  try {
+    const res = await fetch(STATIC.apiUrl + "/api/config", { signal: AbortSignal.timeout(6000) });
+    if (res.ok && (await res.json()).access) { API = STATIC.apiUrl; STATIC = null; return; }
+  } catch {}
+  liveDown = true;
+}
 
 async function api(path, body) {
   if (STATIC) {
@@ -315,13 +326,14 @@ async function api(path, body) {
     if (path === "/api/runs" && body === undefined) return STATIC.runs.map(({ events, ...r }) => r);
     throw new Error("This hosted page only replays recorded runs.");
   }
-  const res = await fetch(path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const res = await fetch(API + path, body === undefined ? {} : { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
   return data;
 }
 
 async function boot() {
+  await connectLive();
   config = await api("/api/config");
   if (STATIC) {
     document.body.classList.add("static");
@@ -329,7 +341,7 @@ async function boot() {
     $("#replayPanel").hidden = false;
     $("#keys").append(el("span", "key", "Recorded replay"));
     $("#repoLink").href = STATIC.repoUrl;
-    if (STATIC.liveUrl) { $("#liveNote").hidden = false; $("#liveLink").href = STATIC.liveUrl; }
+    if (liveDown) $("#liveNote").hidden = false;
     $("#setupCmds").textContent = `git clone ${STATIC.repoUrl}.git\ncd hypothesis-forker && npm install\n# put ARCHIL_API_KEY and ANTHROPIC_API_KEY in .env\nnpm start`;
     $("#replayBtn").onclick = () => {
       if (!STATIC.runs[0]) return;
@@ -461,7 +473,7 @@ function watch(id) {
   openStage(id);
   const t0 = Date.now();
   let finished = false;
-  source = new EventSource(`/api/runs/${id}/events`);
+  source = new EventSource(`${API}/api/runs/${id}/events`);
   source.onmessage = (m) => {
     const e = JSON.parse(m.data);
     handle(e);

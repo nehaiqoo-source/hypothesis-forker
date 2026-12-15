@@ -21,7 +21,8 @@ function publicSite() {
   if (!host) return undefined;
   const accessCode = process.env.HF_ACCESS_CODE ?? "";
   if (accessCode.length < 8) throw new Error("HF_PUBLIC_HOST is set, so HF_ACCESS_CODE (8+ characters) is required");
-  return { host, accessCode, dailyRuns: Number(process.env.HF_DAILY_RUNS ?? 20) };
+  const corsOrigins = (process.env.HF_CORS_ORIGINS ?? "").split(",").map((o) => o.trim()).filter((o) => /^https?:\/\/[^/]+$/.test(o));
+  return { host, accessCode, dailyRuns: Number(process.env.HF_DAILY_RUNS ?? 20), corsOrigins };
 }
 
 const makeLlm = rehearsal ? (await import("../scripts/rehearsal-llm.ts")).rehearsalLlm : (model: string) => anthropicLlm(model);

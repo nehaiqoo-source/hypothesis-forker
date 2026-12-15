@@ -25,7 +25,13 @@ export interface ServerOptions {
    * Set when the app is on the internet (behind an HTTPS proxy): runs need the access code,
    * only GitHub repos and the demo are accepted, and at most dailyRuns start per UTC day.
    */
-  publicSite?: { host: string; accessCode: string; dailyRuns: number };
+  publicSite?: {
+    host: string;
+    accessCode: string;
+    dailyRuns: number;
+    /** Sites (https://…) whose pages may call this API from the browser, e.g. the page on Vercel. */
+    corsOrigins?: string[];
+  };
 }
 
 export type DoneEvent = {
@@ -231,7 +237,21 @@ export async function startServer(opts: ServerOptions): Promise<{ url: string; c
     // Only answer to our own address: a website that rebinds its domain to 127.0.0.1 gets nothing.
     if (!allowedHosts.includes(req.headers.host ?? "")) return sendJson(res, 403, { error: "unexpected Host header" });
     const origin = req.headers.origin;
-    if (req.method !== "GET" && origin !== undefined && !allowedOrigins.includes(origin))
+    const crossSite = origin !== undefined && (pub?.corsOrigins ?? []).includes(origin);
+    if (crossSite) {
+      res.setHeader("access-control-allow-origin", origin);
+      res.setHeader("vary", "Origin");
+    }
+    if (req.method === "OPTIONS") {
+      if (!crossSite) return sendJson(res, 403, { error: "cross-origin request refused" });
+      res.writeHead(204, {
+        "access-control-allow-methods": "GET, POST",
+        "access-control-allow-headers": "content-type",
+        "access-control-max-age": "600",
+      });
+      return void res.end();
+    }
+    if (req.method !== "GET" && origin !== undefined && !crossSite && !allowedOrigins.includes(origin))
       return sendJson(res, 403, { error: "cross-origin request refused" });
     const url = new URL(req.url ?? "/", "http://localhost");
     const parts = url.pathname.split("/").filter(Boolean);

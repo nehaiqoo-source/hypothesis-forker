@@ -252,3 +252,59 @@ test("public mode: stopping a run needs the access code too", async () => {
     await s.close();
   }
 });
+
+// ---- the page on Vercel talks to the API on the VPS ----
+const SITE = "https://site.example";
+const corsServer = async (repo: string) =>
+  server({ publicSite: { host: "forker.example", accessCode: CODE, dailyRuns: 5, corsOrigins: [SITE] }, demo: { repo, bug: "demo bug", test: "npm test" } });
+
+function rawFull(url: string, method: string, headers: Record<string, string>, body?: unknown): Promise<{ status: number; headers: Record<string, any>; json: any }> {
+  return new Promise((ok, fail) => {
+    const req = httpRequest(url, { method, headers }, (res) => {
+      let text = "";
+      res.on("data", (c) => (text += c));
+      res.on("end", () => ok({ status: res.statusCode ?? 0, headers: res.headers, json: text ? JSON.parse(text) : undefined }));
+    });
+    req.on("error", fail);
+    req.end(body === undefined ? undefined : JSON.stringify(body));
+  });
+}
+
+test("cross-site: answers the preflight from the site and only that site", async () => {
+  const repo = await fixtureRepo();
+  const s = await corsServer(repo);
+  try {
+    const pre = { host: "forker.example", "access-control-request-method": "POST", "access-control-request-headers": "content-type" };
+    const ok = await rawFull(s.url + "/api/runs", "OPTIONS", { ...pre, origin: SITE });
+    assert.equal(ok.status, 204);
+    assert.equal(ok.headers["access-control-allow-origin"], SITE);
+    assert.match(ok.headers["access-control-allow-methods"], /POST/);
+    assert.match(ok.headers["access-control-allow-headers"], /content-type/i);
+    const bad = await rawFull(s.url + "/api/runs", "OPTIONS", { ...pre, origin: "https://evil.example" });
+    assert.equal(bad.status, 403);
+    assert.equal(bad.headers["access-control-allow-origin"], undefined);
+  } finally {
+    await s.close();
+  }
+});
+
+test("cross-site: the site can read config and start a run; other sites cannot", async () => {
+  const repo = await fixtureRepo();
+  const s = await corsServer(repo);
+  try {
+    const cfg = await rawFull(s.url + "/api/config", "GET", { host: "forker.example", origin: SITE });
+    assert.equal(cfg.headers["access-control-allow-origin"], SITE);
+    const other = await rawFull(s.url + "/api/config", "GET", { host: "forker.example", origin: "https://evil.example" });
+    assert.equal(other.headers["access-control-allow-origin"], undefined);
+
+    const json = { host: "forker.example", "content-type": "application/json" };
+    const evil = await rawFull(s.url + "/api/runs", "POST", { ...json, origin: "https://evil.example" }, { ...runBody(repo), accessCode: CODE });
+    assert.equal(evil.status, 403);
+    const run = await rawFull(s.url + "/api/runs", "POST", { ...json, origin: SITE }, { ...runBody(repo), accessCode: CODE });
+    assert.equal(run.status, 201);
+    assert.equal(run.headers["access-control-allow-origin"], SITE);
+    await readEvents(`${s.url}/api/runs/${run.json.id}/events`);
+  } finally {
+    await s.close();
+  }
+});
